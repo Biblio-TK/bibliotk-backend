@@ -1,0 +1,4 @@
+# Reglas de propietarios de código (CODEOWNERS)
+# Descomenta y reemplaza los usuarios o equipos de GitHub para asignar revisores automáticos.
+
+# * @organizacion/equipo-backend @usuario-arquitecto
