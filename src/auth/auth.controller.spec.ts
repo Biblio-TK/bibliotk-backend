@@ -1,0 +1,82 @@
+import { Test, type TestingModule } from '@nestjs/testing';
+import type { Request } from 'express';
+import { AuthController } from './auth.controller';
+import { AuthService } from './auth.service';
+import type { LoginResponseDto } from './dto/login-response.dto';
+import type { UserProfileDto } from './dto/user-profile.dto';
+
+describe('AuthController', () => {
+  let controller: AuthController;
+  let authService: jest.Mocked<Pick<AuthService, 'login' | 'getProfile'>>;
+
+  const mockUserProfile: UserProfileDto = {
+    id: '550e8400-e29b-41d4-a716-446655440000',
+    matriculaOIdentificador: 'ADM-0001',
+    nombre: 'Administrador',
+    apellidos: 'General del Sistema',
+    email: 'admin@bibliotk.utt.edu.mx',
+    telefono: '8711000001',
+    fotografiaUrl: null,
+    carreraOArea: 'Dirección de Tecnologías de la Información',
+    rol: 'ADMIN',
+    estado: 'ACTIVO',
+    limiteLibros: 10,
+    diasPrestamo: 30,
+    ultimoAcceso: '2026-11-02T18:00:00.000Z',
+  };
+
+  beforeEach(async () => {
+    authService = {
+      login: jest.fn(),
+      getProfile: jest.fn(),
+    };
+
+    const module: TestingModule = await Test.createTestingModule({
+      controllers: [AuthController],
+      providers: [{ provide: AuthService, useValue: authService }],
+    }).compile();
+
+    controller = module.get<AuthController>(AuthController);
+  });
+
+  it('debe delegar login() en AuthService', async () => {
+    const mockResponse: LoginResponseDto = {
+      accessToken: 'jwt-token',
+      tokenType: 'Bearer',
+      expiresIn: 28800,
+      user: mockUserProfile,
+    };
+    authService.login.mockResolvedValue(mockResponse);
+
+    const dto = {
+      identifier: 'admin@bibliotk.utt.edu.mx',
+      password: 'AdminBiblio2026!',
+    };
+    const mockReq = {
+      ip: '127.0.0.1',
+      headers: { 'user-agent': 'TestAgent' },
+    } as unknown as Request;
+
+    const result = await controller.login(dto, mockReq);
+
+    expect(result).toEqual(mockResponse);
+    expect(authService.login).toHaveBeenCalledWith(dto, {
+      ip: '127.0.0.1',
+      userAgent: 'TestAgent',
+    });
+  });
+
+  it('debe delegar getProfile() en AuthService con el id del usuario autenticado', async () => {
+    authService.getProfile.mockResolvedValue(mockUserProfile);
+
+    const result = await controller.getProfile({
+      id: mockUserProfile.id,
+      email: mockUserProfile.email,
+      matriculaOIdentificador: mockUserProfile.matriculaOIdentificador,
+      rol: mockUserProfile.rol,
+    });
+
+    expect(result).toEqual(mockUserProfile);
+    expect(authService.getProfile).toHaveBeenCalledWith(mockUserProfile.id);
+  });
+});

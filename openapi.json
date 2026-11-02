@@ -21,6 +21,74 @@
           "App"
         ]
       }
+    },
+    "/auth/login": {
+      "post": {
+        "operationId": "login",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Autenticación exitosa.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales de acceso inválidas."
+          },
+          "403": {
+            "description": "La cuenta del usuario no se encuentra activa (PENDIENTE, RECHAZADO, SUSPENDIDO o INACTIVO)."
+          }
+        },
+        "summary": "Iniciar sesión y obtener token JWT",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "operationId": "getProfile",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Perfil del usuario autenticado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserProfileDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token JWT ausente, inválido o expirado."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Obtener perfil del usuario autenticado",
+        "tags": [
+          "Auth"
+        ]
+      }
     }
   },
   "info": {
@@ -39,6 +107,164 @@
         "type": "http"
       }
     },
-    "schemas": {}
+    "schemas": {
+      "LoginDto": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "Correo electrónico institucional o matrícula/identificador del usuario.",
+            "example": "admin@bibliotk.utt.edu.mx",
+            "maxLength": 150
+          },
+          "password": {
+            "type": "string",
+            "description": "Contraseña del usuario.",
+            "example": "AdminBiblio2026!",
+            "minLength": 6,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "identifier",
+          "password"
+        ]
+      },
+      "UserProfileDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identificador único UUID del usuario.",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "matriculaOIdentificador": {
+            "type": "string",
+            "description": "Matrícula escolar del alumno o número de nómina/identificador del personal.",
+            "example": "ADM-0001"
+          },
+          "nombre": {
+            "type": "string",
+            "description": "Nombre(s) de pila del usuario.",
+            "example": "Administrador"
+          },
+          "apellidos": {
+            "type": "string",
+            "description": "Apellidos paterno y materno del usuario.",
+            "example": "General del Sistema"
+          },
+          "email": {
+            "type": "string",
+            "description": "Correo electrónico institucional o personal del usuario.",
+            "example": "admin@bibliotk.utt.edu.mx"
+          },
+          "telefono": {
+            "type": "string",
+            "nullable": true,
+            "description": "Número telefónico de contacto.",
+            "example": "8711234567"
+          },
+          "fotografiaUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "URL o ruta de la fotografía del perfil para la credencial digital.",
+            "example": "https://bibliotk.utt.edu.mx/avatars/admin.jpg"
+          },
+          "carreraOArea": {
+            "type": "string",
+            "nullable": true,
+            "description": "Carrera del alumno o departamento/área del personal.",
+            "example": "Dirección de Tecnologías de la Información"
+          },
+          "rol": {
+            "description": "Rol asignado dentro de la plataforma.",
+            "example": "ADMIN",
+            "enum": [
+              "ADMIN",
+              "BIBLIOTECARIO",
+              "LECTOR"
+            ],
+            "type": "string"
+          },
+          "estado": {
+            "description": "Estado actual de la cuenta.",
+            "example": "ACTIVO",
+            "enum": [
+              "PENDIENTE",
+              "ACTIVO",
+              "RECHAZADO",
+              "SUSPENDIDO",
+              "INACTIVO"
+            ],
+            "type": "string"
+          },
+          "limiteLibros": {
+            "type": "number",
+            "description": "Límite máximo de ejemplares simultáneos en préstamo.",
+            "example": 10
+          },
+          "diasPrestamo": {
+            "type": "number",
+            "description": "Plazo máximo autorizado en días para devolución de préstamos.",
+            "example": 30
+          },
+          "ultimoAcceso": {
+            "type": "string",
+            "nullable": true,
+            "description": "Fecha y hora del último inicio de sesión exitoso en formato ISO 8601.",
+            "example": "2026-11-02T18:30:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "matriculaOIdentificador",
+          "nombre",
+          "apellidos",
+          "email",
+          "telefono",
+          "fotografiaUrl",
+          "carreraOArea",
+          "rol",
+          "estado",
+          "limiteLibros",
+          "diasPrestamo",
+          "ultimoAcceso"
+        ]
+      },
+      "LoginResponseDto": {
+        "type": "object",
+        "properties": {
+          "accessToken": {
+            "type": "string",
+            "description": "Token de acceso JWT firmado para autenticación Bearer.",
+            "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+          },
+          "tokenType": {
+            "type": "string",
+            "description": "Esquema de autenticación HTTP requerido en el encabezado Authorization.",
+            "example": "Bearer"
+          },
+          "expiresIn": {
+            "type": "number",
+            "description": "Tiempo de vigencia del token expresado en segundos.",
+            "example": 28800
+          },
+          "user": {
+            "description": "Perfil del usuario autenticado.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UserProfileDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "accessToken",
+          "tokenType",
+          "expiresIn",
+          "user"
+        ]
+      }
+    }
   }
 }
