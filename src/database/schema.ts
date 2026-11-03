@@ -110,3 +110,5 @@ export const logsSistema = pgTable('logs_sistema', {
 export type UsuarioRecord = typeof usuarios.$inferSelect;
 export type NuevoUsuarioRecord = typeof usuarios.$inferInsert;
 export type NuevoLogRecord = typeof logsSistema.$inferInsert;
+
+export * from './schema/books.schema';

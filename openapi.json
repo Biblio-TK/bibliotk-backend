@@ -89,6 +89,230 @@
           "Auth"
         ]
       }
+    },
+    "/books/isbn/{isbn}": {
+      "get": {
+        "operationId": "lookupBookByIsbn",
+        "parameters": [
+          {
+            "name": "isbn",
+            "required": true,
+            "in": "path",
+            "description": "Código ISBN-10 o ISBN-13 del libro (con o sin guiones separadores).",
+            "schema": {
+              "pattern": "^(?:\\d{9}[\\dX]|\\d{13})$",
+              "example": "9780132350884",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultado de la búsqueda de metadatos (incluye indicador found y fuente LOCAL_DB, GOOGLE_BOOKS, OPEN_LIBRARY o NONE).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IsbnLookupResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "El formato del ISBN proporcionado no es válido."
+          }
+        },
+        "summary": "Autocompletar metadatos de un libro mediante su código ISBN",
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/books/inventory": {
+      "post": {
+        "operationId": "createBookInventoryBatch",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBookInventoryDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Libro y lote de copias físicas registrados exitosamente con sus códigos internos generados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedBookBatchResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Datos de entrada inválidos en el formulario de inventario."
+          },
+          "409": {
+            "description": "Conflicto de unicidad en el código ISBN o en los códigos internos generados."
+          }
+        },
+        "summary": "Dar de alta un libro y su lote de copias físicas en transacción ACID",
+        "tags": [
+          "Books"
+        ]
+      },
+      "get": {
+        "operationId": "getBooksInventory",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "Número de página a consultar (comenzando desde 1).",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Cantidad de títulos por página (máximo 100).",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10,
+              "example": 10,
+              "type": "number"
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Término de búsqueda libre por título, autor, editorial o código ISBN.",
+            "schema": {
+              "maxLength": 150,
+              "example": "Clean Code",
+              "type": "string"
+            }
+          },
+          {
+            "name": "genero",
+            "required": false,
+            "in": "query",
+            "description": "Filtro opcional por género o categoría bibliográfica.",
+            "schema": {
+              "maxLength": 100,
+              "example": "Ingeniería de Software",
+              "type": "string"
+            }
+          },
+          {
+            "name": "tipoAdquisicion",
+            "required": false,
+            "in": "query",
+            "description": "Filtro opcional por modalidad de adquisición de los ejemplares ('PURCHASE' o 'DONATION').",
+            "schema": {
+              "example": "PURCHASE",
+              "type": "string",
+              "enum": [
+                "PURCHASE",
+                "DONATION"
+              ]
+            }
+          },
+          {
+            "name": "estadoDisponibilidad",
+            "required": false,
+            "in": "query",
+            "description": "Filtro opcional para listar libros que posean copias en un estado de disponibilidad específico.",
+            "schema": {
+              "example": "AVAILABLE",
+              "type": "string",
+              "enum": [
+                "AVAILABLE",
+                "LOANED",
+                "MAINTENANCE",
+                "LOST",
+                "RETIRED"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Listado paginado del inventario bibliográfico.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedInventoryResponseDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Consultar inventario general paginado con conteo de copias totales, disponibles y prestadas",
+        "tags": [
+          "Books"
+        ]
+      }
+    },
+    "/books/copies/{id}/status": {
+      "patch": {
+        "operationId": "updateBookCopyStatus",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Identificador único UUID del ejemplar físico (`book_copies.id`).",
+            "schema": {
+              "format": "uuid",
+              "example": "550e8400-e29b-41d4-a716-446655440000",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCopyStatusDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ejemplar físico actualizado correctamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookCopyDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Identificador UUID inválido o cuerpo de actualización vacío."
+          },
+          "404": {
+            "description": "No existe un ejemplar físico con el ID especificado."
+          }
+        },
+        "summary": "Actualizar el estado físico o disponibilidad de una copia específica",
+        "tags": [
+          "Books"
+        ]
+      }
     }
   },
   "info": {
@@ -264,6 +488,608 @@
           "expiresIn",
           "user"
         ]
+      },
+      "BookMetadataDto": {
+        "type": "object",
+        "properties": {
+          "isbn": {
+            "type": "string",
+            "description": "Código ISBN-10 o ISBN-13 normalizado.",
+            "example": "9780132350884"
+          },
+          "titulo": {
+            "type": "string",
+            "description": "Título completo del libro.",
+            "example": "Clean Code: A Handbook of Agile Software Craftsmanship"
+          },
+          "autor": {
+            "type": "string",
+            "description": "Autor o autores principales.",
+            "example": "Robert C. Martin"
+          },
+          "editorial": {
+            "type": "string",
+            "nullable": true,
+            "description": "Editorial de la edición.",
+            "example": "Prentice Hall"
+          },
+          "genero": {
+            "type": "string",
+            "nullable": true,
+            "description": "Género o categoría bibliográfica.",
+            "example": "Ingeniería de Software"
+          },
+          "anioPublicacion": {
+            "type": "number",
+            "nullable": true,
+            "description": "Año de publicación (4 dígitos).",
+            "example": 2008
+          },
+          "portadaUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "URL de la imagen de portada del libro.",
+            "example": "https://covers.openlibrary.org/b/isbn/9780132350884-L.jpg"
+          }
+        },
+        "required": [
+          "isbn",
+          "titulo",
+          "autor",
+          "editorial",
+          "genero",
+          "anioPublicacion",
+          "portadaUrl"
+        ]
+      },
+      "IsbnLookupResponseDto": {
+        "type": "object",
+        "properties": {
+          "found": {
+            "type": "boolean",
+            "description": "Indica si se encontraron metadatos para el ISBN consultado.",
+            "example": true
+          },
+          "source": {
+            "type": "string",
+            "description": "Origen de los metadatos encontrados ('LOCAL_DB', 'GOOGLE_BOOKS', 'OPEN_LIBRARY' o 'NONE').",
+            "example": "GOOGLE_BOOKS",
+            "enum": [
+              "LOCAL_DB",
+              "GOOGLE_BOOKS",
+              "OPEN_LIBRARY",
+              "NONE"
+            ]
+          },
+          "isbn": {
+            "type": "string",
+            "description": "Código ISBN consultado sin guiones ni espacios.",
+            "example": "9780132350884"
+          },
+          "existingBookId": {
+            "type": "string",
+            "nullable": true,
+            "description": "UUID del libro si ya se encontraba registrado en el catálogo local, o null si proviene de API externa.",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "metadata": {
+            "nullable": true,
+            "description": "Metadatos bibliográficos normalizados del libro, o null cuando found es false.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BookMetadataDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "found",
+          "source",
+          "isbn",
+          "existingBookId",
+          "metadata"
+        ]
+      },
+      "CreateBookInventoryDto": {
+        "type": "object",
+        "properties": {
+          "isbn": {
+            "type": "string",
+            "nullable": true,
+            "description": "Código ISBN-10 o ISBN-13 del libro. Es opcional o nulo para libros antiguos, donaciones o ejemplares sin código de barras (RF-07).",
+            "example": "9780132350884",
+            "pattern": "^(?:\\d{9}[\\dX]|\\d{13})$"
+          },
+          "titulo": {
+            "type": "string",
+            "description": "Título completo de la obra bibliográfica.",
+            "example": "Clean Code: A Handbook of Agile Software Craftsmanship",
+            "maxLength": 255
+          },
+          "autor": {
+            "type": "string",
+            "description": "Nombre completo del autor o autores principales separados por coma.",
+            "example": "Robert C. Martin",
+            "maxLength": 255
+          },
+          "editorial": {
+            "type": "string",
+            "nullable": true,
+            "description": "Casa editorial que publica la edición.",
+            "example": "Prentice Hall",
+            "maxLength": 150
+          },
+          "genero": {
+            "type": "string",
+            "nullable": true,
+            "description": "Categoría o género literario/académico del libro.",
+            "example": "Ingeniería de Software",
+            "maxLength": 100
+          },
+          "anioPublicacion": {
+            "type": "number",
+            "nullable": true,
+            "description": "Año de publicación de la edición (4 dígitos).",
+            "example": 2008,
+            "minimum": 1000,
+            "maximum": 2100
+          },
+          "portadaUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "URL o ruta de la imagen de portada del libro. Si se omite, se asigna automáticamente '/assets/images/book-placeholder.webp'.",
+            "example": "https://covers.openlibrary.org/b/isbn/9780132350884-L.jpg",
+            "maxLength": 2048
+          },
+          "tipoAdquisicion": {
+            "type": "string",
+            "description": "Modalidad de ingreso del lote de ejemplares al acervo ('PURCHASE' para compra institucional o 'DONATION' para donación).",
+            "example": "PURCHASE",
+            "enum": [
+              "PURCHASE",
+              "DONATION"
+            ]
+          },
+          "ubicacionPasillo": {
+            "type": "string",
+            "description": "Identificador del pasillo físico dentro de la biblioteca donde se ubicará el lote.",
+            "example": "Pasillo A-2",
+            "maxLength": 50
+          },
+          "ubicacionEstante": {
+            "type": "string",
+            "description": "Identificador del estante o repisa física donde se colocarán los ejemplares.",
+            "example": "Estante 4, Nivel B",
+            "maxLength": 50
+          },
+          "estadoFisico": {
+            "type": "string",
+            "description": "Condición física inicial de los ejemplares registrados ('NEW', 'GOOD', 'FAIR', 'DAMAGED').",
+            "example": "NEW",
+            "enum": [
+              "NEW",
+              "GOOD",
+              "FAIR",
+              "DAMAGED"
+            ]
+          },
+          "cantidadCopias": {
+            "type": "number",
+            "description": "Cantidad de ejemplares físicos a generar e ingresar en este lote (entre 1 y 100 copias).",
+            "example": 3,
+            "minimum": 1,
+            "maximum": 100
+          },
+          "notasAdministrativas": {
+            "type": "string",
+            "nullable": true,
+            "description": "Observaciones administrativas opcionales sobre la adquisición, donante o estado físico del lote.",
+            "example": "Lote adquirido mediante fondo anual de actualización bibliográfica 2026.",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "titulo",
+          "autor",
+          "tipoAdquisicion",
+          "ubicacionPasillo",
+          "ubicacionEstante",
+          "estadoFisico",
+          "cantidadCopias"
+        ]
+      },
+      "BookDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identificador único UUID del título bibliográfico.",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "isbn": {
+            "type": "string",
+            "nullable": true,
+            "description": "Código ISBN-10 o ISBN-13 del libro (null en libros sin código de barras).",
+            "example": "9780132350884"
+          },
+          "titulo": {
+            "type": "string",
+            "description": "Título completo de la obra.",
+            "example": "Clean Code: A Handbook of Agile Software Craftsmanship"
+          },
+          "autor": {
+            "type": "string",
+            "description": "Autor o autores principales.",
+            "example": "Robert C. Martin"
+          },
+          "editorial": {
+            "type": "string",
+            "nullable": true,
+            "description": "Casa editorial.",
+            "example": "Prentice Hall"
+          },
+          "genero": {
+            "type": "string",
+            "nullable": true,
+            "description": "Género o categoría bibliográfica.",
+            "example": "Ingeniería de Software"
+          },
+          "anioPublicacion": {
+            "type": "number",
+            "nullable": true,
+            "description": "Año de publicación.",
+            "example": 2008
+          },
+          "portadaUrl": {
+            "type": "string",
+            "description": "URL o ruta de la portada (incluye placeholder por defecto cuando no tiene portada externa).",
+            "example": "/assets/images/book-placeholder.webp"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Fecha de registro inicial en el catálogo."
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Fecha de última actualización del registro."
+          }
+        },
+        "required": [
+          "id",
+          "isbn",
+          "titulo",
+          "autor",
+          "editorial",
+          "genero",
+          "anioPublicacion",
+          "portadaUrl",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "BookCopyDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identificador único UUID del ejemplar físico.",
+            "example": "660e8400-e29b-41d4-a716-446655440001"
+          },
+          "bookId": {
+            "type": "string",
+            "description": "UUID del libro al que pertenece el ejemplar.",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "codigoInterno": {
+            "type": "string",
+            "description": "Código interno único de inventario generado automáticamente para etiqueta física.",
+            "example": "BTK-2026-AB12CD"
+          },
+          "tipoAdquisicion": {
+            "description": "Modalidad de adquisición ('PURCHASE' o 'DONATION').",
+            "example": "PURCHASE",
+            "default": "PURCHASE",
+            "enum": [
+              "PURCHASE",
+              "DONATION"
+            ],
+            "type": "string"
+          },
+          "estadoFisico": {
+            "description": "Estado físico del ejemplar ('NEW', 'GOOD', 'FAIR', 'DAMAGED').",
+            "example": "NEW",
+            "default": "NEW",
+            "enum": [
+              "NEW",
+              "GOOD",
+              "FAIR",
+              "DAMAGED"
+            ],
+            "type": "string"
+          },
+          "estadoDisponibilidad": {
+            "description": "Estado de disponibilidad ('AVAILABLE', 'LOANED', 'MAINTENANCE', 'LOST', 'RETIRED').",
+            "example": "AVAILABLE",
+            "default": "AVAILABLE",
+            "enum": [
+              "AVAILABLE",
+              "LOANED",
+              "MAINTENANCE",
+              "LOST",
+              "RETIRED"
+            ],
+            "type": "string"
+          },
+          "ubicacionPasillo": {
+            "type": "string",
+            "description": "Pasillo físico asignado en la biblioteca.",
+            "example": "Pasillo A-2"
+          },
+          "ubicacionEstante": {
+            "type": "string",
+            "description": "Estante o repisa asignada en la biblioteca.",
+            "example": "Estante 4, Nivel B"
+          },
+          "notasAdministrativas": {
+            "type": "string",
+            "nullable": true,
+            "description": "Observaciones administrativas del ejemplar.",
+            "example": "Adquisición anual 2026"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Fecha de alta del ejemplar físico."
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Fecha de última modificación del ejemplar físico."
+          }
+        },
+        "required": [
+          "id",
+          "bookId",
+          "codigoInterno",
+          "tipoAdquisicion",
+          "estadoFisico",
+          "estadoDisponibilidad",
+          "ubicacionPasillo",
+          "ubicacionEstante",
+          "notasAdministrativas",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "CreatedBookBatchResponseDto": {
+        "type": "object",
+        "properties": {
+          "book": {
+            "description": "Datos del título bibliográfico creado o reutilizado.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BookDto"
+              }
+            ]
+          },
+          "copies": {
+            "description": "Lista de ejemplares físicos creados en la transacción con sus códigos internos.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookCopyDto"
+            }
+          },
+          "reusedExistingBook": {
+            "type": "boolean",
+            "description": "Indica si se reutilizó un registro existente en `books` con el mismo ISBN (true) o si se creó un nuevo título (false).",
+            "example": false
+          }
+        },
+        "required": [
+          "book",
+          "copies",
+          "reusedExistingBook"
+        ]
+      },
+      "InventoryBookItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identificador único UUID del título bibliográfico.",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "isbn": {
+            "type": "string",
+            "nullable": true,
+            "description": "Código ISBN-10 o ISBN-13 del libro (null en libros sin código de barras).",
+            "example": "9780132350884"
+          },
+          "titulo": {
+            "type": "string",
+            "description": "Título completo de la obra.",
+            "example": "Clean Code: A Handbook of Agile Software Craftsmanship"
+          },
+          "autor": {
+            "type": "string",
+            "description": "Autor o autores principales.",
+            "example": "Robert C. Martin"
+          },
+          "editorial": {
+            "type": "string",
+            "nullable": true,
+            "description": "Casa editorial.",
+            "example": "Prentice Hall"
+          },
+          "genero": {
+            "type": "string",
+            "nullable": true,
+            "description": "Género o categoría bibliográfica.",
+            "example": "Ingeniería de Software"
+          },
+          "anioPublicacion": {
+            "type": "number",
+            "nullable": true,
+            "description": "Año de publicación.",
+            "example": 2008
+          },
+          "portadaUrl": {
+            "type": "string",
+            "description": "URL o ruta de la portada (incluye placeholder por defecto cuando no tiene portada externa).",
+            "example": "/assets/images/book-placeholder.webp"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Fecha de registro inicial en el catálogo."
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Fecha de última actualización del registro."
+          },
+          "totalCopies": {
+            "type": "number",
+            "description": "Cantidad total de copias físicas registradas para este título.",
+            "example": 5
+          },
+          "availableCopies": {
+            "type": "number",
+            "description": "Cantidad de copias físicas disponibles actualmente para préstamo ('AVAILABLE').",
+            "example": 3
+          },
+          "loanedCopies": {
+            "type": "number",
+            "description": "Cantidad de copias físicas actualmente en préstamo activo ('LOANED').",
+            "example": 2
+          },
+          "unavailableCopies": {
+            "type": "number",
+            "description": "Cantidad de copias en mantenimiento, extraviadas o dadas de baja ('MAINTENANCE', 'LOST', 'RETIRED').",
+            "example": 0
+          }
+        },
+        "required": [
+          "id",
+          "isbn",
+          "titulo",
+          "autor",
+          "editorial",
+          "genero",
+          "anioPublicacion",
+          "portadaUrl",
+          "createdAt",
+          "updatedAt",
+          "totalCopies",
+          "availableCopies",
+          "loanedCopies",
+          "unavailableCopies"
+        ]
+      },
+      "PaginationMetadataDto": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "number",
+            "description": "Página actual consultada.",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "description": "Límite de registros por página.",
+            "example": 10
+          },
+          "totalItems": {
+            "type": "number",
+            "description": "Total de títulos que coinciden con los filtros aplicados.",
+            "example": 42
+          },
+          "totalPages": {
+            "type": "number",
+            "description": "Total de páginas disponibles.",
+            "example": 5
+          }
+        },
+        "required": [
+          "page",
+          "limit",
+          "totalItems",
+          "totalPages"
+        ]
+      },
+      "PaginatedInventoryResponseDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "description": "Lista de libros con el resumen de disponibilidad de sus copias físicas.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InventoryBookItemDto"
+            }
+          },
+          "meta": {
+            "description": "Metadatos de paginación de la consulta.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PaginationMetadataDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ]
+      },
+      "UpdateCopyStatusDto": {
+        "type": "object",
+        "properties": {
+          "estadoFisico": {
+            "type": "string",
+            "description": "Nuevo estado físico del ejemplar ('NEW', 'GOOD', 'FAIR', 'DAMAGED').",
+            "example": "FAIR",
+            "enum": [
+              "NEW",
+              "GOOD",
+              "FAIR",
+              "DAMAGED"
+            ]
+          },
+          "estadoDisponibilidad": {
+            "type": "string",
+            "description": "Nuevo estado de disponibilidad operativa del ejemplar ('AVAILABLE', 'LOANED', 'MAINTENANCE', 'LOST', 'RETIRED').",
+            "example": "MAINTENANCE",
+            "enum": [
+              "AVAILABLE",
+              "LOANED",
+              "MAINTENANCE",
+              "LOST",
+              "RETIRED"
+            ]
+          },
+          "ubicacionPasillo": {
+            "type": "string",
+            "description": "Nueva ubicación de pasillo en caso de reubicación física del ejemplar.",
+            "example": "Pasillo B-1",
+            "maxLength": 50
+          },
+          "ubicacionEstante": {
+            "type": "string",
+            "description": "Nueva ubicación de estante en caso de reubicación física del ejemplar.",
+            "example": "Estante 2, Nivel C",
+            "maxLength": 50
+          },
+          "notasAdministrativas": {
+            "type": "string",
+            "nullable": true,
+            "description": "Notas administrativas actualizadas sobre mantenimiento, deterioro o baja del ejemplar.",
+            "example": "Enviado a encuadernación por desprendimiento parcial de lomo.",
+            "maxLength": 1000
+          }
+        }
       }
     }
   }
