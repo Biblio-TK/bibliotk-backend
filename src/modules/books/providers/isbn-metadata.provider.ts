@@ -1,4 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { Env } from '../../../config/env.validation';
 import type {
   ExternalProviderLookupResult,
   GoogleBooksApiResponse,
@@ -8,11 +10,24 @@ import type {
   OpenLibraryBooksApiResponse,
 } from '../interfaces/external-isbn.interface';
 
-export const EXTERNAL_API_TIMEOUT_MS = 4000;
-
 @Injectable()
 export class IsbnMetadataProvider {
   private readonly logger = new Logger(IsbnMetadataProvider.name);
+  private readonly googleBooksApiUrl: string;
+  private readonly openLibraryApiUrl: string;
+  private readonly timeoutMs: number;
+
+  constructor(private readonly configService: ConfigService<Env, true>) {
+    this.googleBooksApiUrl = this.configService.get('GOOGLE_BOOKS_API_URL', {
+      infer: true,
+    });
+    this.openLibraryApiUrl = this.configService.get('OPEN_LIBRARY_API_URL', {
+      infer: true,
+    });
+    this.timeoutMs = this.configService.get('EXTERNAL_API_TIMEOUT_MS', {
+      infer: true,
+    });
+  }
 
   async fetchByIsbn(
     isbn: string,
@@ -32,14 +47,13 @@ export class IsbnMetadataProvider {
         metadata: openLibraryMetadata,
       };
     }
-
     return null;
   }
 
   private async fetchFromGoogleBooks(
     isbn: string,
   ): Promise<NormalizedBookMetadata | null> {
-    const url = `https://www.googleapis.com/books/v1/volumes?q=isbn:${encodeURIComponent(isbn)}`;
+    const url = `${this.googleBooksApiUrl}?q=isbn:${encodeURIComponent(isbn)}`;
     const rawData = await this.fetchJsonWithTimeout(url, 'Google Books');
 
     if (!this.isGoogleBooksApiResponse(rawData)) {
@@ -58,7 +72,7 @@ export class IsbnMetadataProvider {
     isbn: string,
   ): Promise<NormalizedBookMetadata | null> {
     const bibKey = `ISBN:${isbn}`;
-    const url = `https://openlibrary.org/api/books?bibkeys=${encodeURIComponent(bibKey)}&format=json&jscmd=data`;
+    const url = `${this.openLibraryApiUrl}?bibkeys=${encodeURIComponent(bibKey)}&format=json&jscmd=data`;
     const rawData = await this.fetchJsonWithTimeout(url, 'OpenLibrary');
 
     if (!this.isOpenLibraryBooksApiResponse(rawData)) {
@@ -80,7 +94,7 @@ export class IsbnMetadataProvider {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => {
       controller.abort();
-    }, EXTERNAL_API_TIMEOUT_MS);
+    }, this.timeoutMs);
 
     try {
       const response = await fetch(url, {
@@ -104,7 +118,7 @@ export class IsbnMetadataProvider {
       const errorMessage =
         error instanceof Error ? error.message : 'Error desconocido de red';
       this.logger.warn(
-        `Fallo o timeout (${EXTERNAL_API_TIMEOUT_MS}ms) consultando ${providerName}: ${errorMessage}`,
+        `Fallo o timeout (${this.timeoutMs}ms) consultando ${providerName}: ${errorMessage}`,
       );
       return null;
     } finally {

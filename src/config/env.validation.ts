@@ -5,13 +5,19 @@ export const envSchema = z.object({
     .enum(['development', 'production', 'test'])
     .default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
-  DATABASE_URL: z
-    .string()
-    .url()
-    .default('postgresql://admin:admin123@localhost:5432/app_db'),
-  JWT_SECRET: z.string().min(16).default('bibliotk-dev-jwt-secret-key-2026'),
+  DATABASE_URL: z.string().url(),
+  JWT_SECRET: z.string().min(16),
   JWT_EXPIRES_IN: z.string().default('8h'),
   CORS_ORIGIN: z.string().default('http://localhost:4200'),
+  GOOGLE_BOOKS_API_URL: z
+    .string()
+    .url()
+    .default('https://www.googleapis.com/books/v1/volumes'),
+  OPEN_LIBRARY_API_URL: z
+    .string()
+    .url()
+    .default('https://openlibrary.org/api/books'),
+  EXTERNAL_API_TIMEOUT_MS: z.coerce.number().int().positive().default(4000),
 });
 
 export type Env = z.infer<typeof envSchema>;
