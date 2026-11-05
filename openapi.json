@@ -313,6 +313,276 @@
           "Books"
         ]
       }
+    },
+    "/usuarios/solicitud": {
+      "post": {
+        "description": "Crea una nueva cuenta de lector en estado PENDIENTE verificando que la matrícula y el correo no estén duplicados.",
+        "operationId": "crearSolicitudUsuario",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrearSolicitudUsuarioDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Solicitud creada exitosamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsuarioPublicoDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Datos de entrada inválidos."
+          },
+          "409": {
+            "description": "La matrícula o el correo electrónico ya están registrados."
+          }
+        },
+        "summary": "Registrar solicitud de inscripción",
+        "tags": [
+          "Usuarios"
+        ]
+      }
+    },
+    "/usuarios": {
+      "get": {
+        "description": "Consulta paginadamente el padrón de usuarios permitiendo filtrar por estado de cuenta, rol o búsqueda por nombre, matrícula y correo.",
+        "operationId": "listarUsuarios",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "Número de página a consultar (comenzando desde 1).",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Cantidad de registros por página (entre 1 y 100).",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10,
+              "example": 10,
+              "type": "number"
+            }
+          },
+          {
+            "name": "estado",
+            "required": false,
+            "in": "query",
+            "description": "Filtro opcional por estado de la cuenta ('PENDIENTE', 'ACTIVO', 'RECHAZADO', 'SUSPENDIDO', 'INACTIVO').",
+            "schema": {
+              "example": "PENDIENTE",
+              "type": "string",
+              "enum": [
+                "PENDIENTE",
+                "ACTIVO",
+                "RECHAZADO",
+                "SUSPENDIDO",
+                "INACTIVO"
+              ]
+            }
+          },
+          {
+            "name": "rol",
+            "required": false,
+            "in": "query",
+            "description": "Filtro opcional por rol operativo del usuario ('ADMIN', 'BIBLIOTECARIO', 'LECTOR').",
+            "schema": {
+              "example": "LECTOR",
+              "type": "string",
+              "enum": [
+                "ADMIN",
+                "BIBLIOTECARIO",
+                "LECTOR"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Término de búsqueda parcial por nombre, apellidos, matrícula/identificador o correo electrónico.",
+            "schema": {
+              "maxLength": 150,
+              "example": "202614098",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Listado paginado de usuarios.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedUsuariosResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parámetros de filtrado inválidos."
+          }
+        },
+        "summary": "Listar usuarios",
+        "tags": [
+          "Usuarios"
+        ]
+      }
+    },
+    "/usuarios/{id}/dictaminar": {
+      "patch": {
+        "description": "Actualiza el estado de una cuenta a ACTIVO, RECHAZADO o SUSPENDIDO. Al aprobarse, emite o reactiva automáticamente su credencial digital QR.",
+        "operationId": "dictaminarUsuario",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Identificador único UUID v4 del usuario en `public.usuarios`.",
+            "schema": {
+              "format": "uuid",
+              "example": "550e8400-e29b-41d4-a716-446655440000",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DictaminarUsuarioDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Dictamen aplicado correctamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DictamenUsuarioResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Datos inválidos o falta el motivo de rechazo/suspensión."
+          },
+          "403": {
+            "description": "Sin permisos para dictaminar."
+          },
+          "404": {
+            "description": "Usuario no encontrado."
+          }
+        },
+        "summary": "Dictaminar estado de usuario",
+        "tags": [
+          "Usuarios"
+        ]
+      }
+    },
+    "/usuarios/{id}/credencial": {
+      "get": {
+        "description": "Devuelve los datos del usuario y su credencial QR activa para mostrar el gafete digital en la aplicación móvil.",
+        "operationId": "obtenerCredencialDigital",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Identificador único UUID v4 del usuario en `public.usuarios`.",
+            "schema": {
+              "format": "uuid",
+              "example": "550e8400-e29b-41d4-a716-446655440000",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Expediente y credencial digital del usuario.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpedienteCredencialQrDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Usuario no activo o credencial inactiva/expirada."
+          },
+          "404": {
+            "description": "Usuario o credencial no encontrada."
+          }
+        },
+        "summary": "Obtener credencial digital",
+        "tags": [
+          "Usuarios"
+        ]
+      }
+    },
+    "/usuarios/qr/{token}": {
+      "get": {
+        "description": "Verifica en mostrador o kiosco que el token QR escaneado pertenezca a una credencial vigente y a un lector con cuenta activa.",
+        "operationId": "validarTokenQrMostrador",
+        "parameters": [
+          {
+            "name": "token",
+            "required": true,
+            "in": "path",
+            "description": "Token criptográfico único (`qr_token_hash`) codificado en la credencial digital QR del lector.",
+            "schema": {
+              "maxLength": 128,
+              "example": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Código QR válido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidacionQrMostradorDto"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Credencial inactiva/expirada o cuenta no activa."
+          },
+          "404": {
+            "description": "Código QR no encontrado."
+          }
+        },
+        "summary": "Validar código QR",
+        "tags": [
+          "Usuarios"
+        ]
+      }
     }
   },
   "info": {
@@ -1090,6 +1360,578 @@
             "maxLength": 1000
           }
         }
+      },
+      "CrearSolicitudUsuarioDto": {
+        "type": "object",
+        "properties": {
+          "matriculaOIdentificador": {
+            "type": "string",
+            "description": "Matrícula escolar del estudiante o número de nómina/identificador institucional (único).",
+            "example": "202614098",
+            "maxLength": 50
+          },
+          "nombre": {
+            "type": "string",
+            "description": "Nombre(s) de pila del solicitante.",
+            "example": "María Fernanda",
+            "maxLength": 100
+          },
+          "apellidos": {
+            "type": "string",
+            "description": "Apellidos paterno y materno del solicitante.",
+            "example": "González Rojas",
+            "maxLength": 100
+          },
+          "email": {
+            "type": "string",
+            "description": "Correo electrónico institucional o personal único para notificaciones y acceso.",
+            "example": "mfernanda.gonzalez@universidad.edu.mx",
+            "maxLength": 150,
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "description": "Contraseña de acceso en texto plano (se almacena encriptada mediante bcrypt).",
+            "example": "BiblioTK#2026",
+            "minLength": 8,
+            "maxLength": 72
+          },
+          "telefono": {
+            "type": "string",
+            "nullable": true,
+            "description": "Número telefónico de contacto del solicitante (opcional).",
+            "example": "+525512345678",
+            "maxLength": 20
+          },
+          "fotografiaUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Ruta o URL de la fotografía de perfil para la credencial digital QR (opcional).",
+            "example": "https://storage.bibliotk.edu.mx/perfiles/202614098.webp",
+            "maxLength": 2048
+          },
+          "carreraOArea": {
+            "type": "string",
+            "nullable": true,
+            "description": "Carrera, programa educativo o área académica/administrativa de adscripción (opcional).",
+            "example": "Ingeniería en Sistemas Computacionales",
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "matriculaOIdentificador",
+          "nombre",
+          "apellidos",
+          "email",
+          "password"
+        ]
+      },
+      "UsuarioPublicoDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identificador único UUID del usuario.",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "matriculaOIdentificador": {
+            "type": "string",
+            "description": "Matrícula escolar o identificador institucional único.",
+            "example": "202614098"
+          },
+          "nombre": {
+            "type": "string",
+            "description": "Nombre(s) de pila del usuario.",
+            "example": "María Fernanda"
+          },
+          "apellidos": {
+            "type": "string",
+            "description": "Apellidos paterno y materno del usuario.",
+            "example": "González Rojas"
+          },
+          "email": {
+            "type": "string",
+            "description": "Correo electrónico registrado.",
+            "example": "mfernanda.gonzalez@universidad.edu.mx"
+          },
+          "telefono": {
+            "type": "string",
+            "nullable": true,
+            "description": "Teléfono de contacto (null si no fue proporcionado).",
+            "example": "+525512345678"
+          },
+          "fotografiaUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "URL o ruta de la fotografía de perfil para la credencial digital.",
+            "example": "https://storage.bibliotk.edu.mx/perfiles/202614098.webp"
+          },
+          "carreraOArea": {
+            "type": "string",
+            "nullable": true,
+            "description": "Programa educativo o área de adscripción.",
+            "example": "Ingeniería en Sistemas Computacionales"
+          },
+          "rol": {
+            "type": "string",
+            "description": "Nivel de acceso asignado ('ADMIN', 'BIBLIOTECARIO', 'LECTOR').",
+            "example": "LECTOR",
+            "default": "LECTOR",
+            "enum": [
+              "ADMIN",
+              "BIBLIOTECARIO",
+              "LECTOR"
+            ]
+          },
+          "estado": {
+            "type": "string",
+            "description": "Estado actual de la cuenta ('PENDIENTE', 'ACTIVO', 'RECHAZADO', 'SUSPENDIDO', 'INACTIVO').",
+            "example": "ACTIVO",
+            "default": "PENDIENTE",
+            "enum": [
+              "PENDIENTE",
+              "ACTIVO",
+              "RECHAZADO",
+              "SUSPENDIDO",
+              "INACTIVO"
+            ]
+          },
+          "limiteLibros": {
+            "type": "number",
+            "description": "Cantidad máxima de libros permitidos en préstamo simultáneo.",
+            "example": 3
+          },
+          "diasPrestamo": {
+            "type": "number",
+            "description": "Plazo máximo en días autorizado para préstamos de este usuario.",
+            "example": 14
+          },
+          "aprobadoPorId": {
+            "type": "string",
+            "nullable": true,
+            "description": "UUID del administrador o bibliotecario que dictaminó la cuenta.",
+            "example": "770e8400-e29b-41d4-a716-446655440099"
+          },
+          "fechaAprobacion": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Fecha y hora en que fue aprobada la cuenta."
+          },
+          "motivoRechazoOSuspension": {
+            "type": "string",
+            "nullable": true,
+            "description": "Motivo registrado en caso de rechazo o suspensión de la cuenta."
+          },
+          "ultimoAcceso": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Fecha y hora del último inicio de sesión exitoso."
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Fecha de creación de la solicitud o registro."
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Fecha de última modificación del registro."
+          }
+        },
+        "required": [
+          "id",
+          "matriculaOIdentificador",
+          "nombre",
+          "apellidos",
+          "email",
+          "telefono",
+          "fotografiaUrl",
+          "carreraOArea",
+          "rol",
+          "estado",
+          "limiteLibros",
+          "diasPrestamo",
+          "aprobadoPorId",
+          "fechaAprobacion",
+          "motivoRechazoOSuspension",
+          "ultimoAcceso",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "CredencialQrDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identificador único UUID del registro en `public.credenciales_qr`.",
+            "example": "880e8400-e29b-41d4-a716-446655440011"
+          },
+          "usuarioId": {
+            "type": "string",
+            "description": "Identificador UUID del usuario titular de la credencial.",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "qrTokenHash": {
+            "type": "string",
+            "description": "Token criptográfico único de 64 caracteres hexadecimales codificado en el código QR.",
+            "example": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+          },
+          "estaActiva": {
+            "type": "boolean",
+            "description": "Indica si la credencial digital QR se encuentra habilitada para operar en mostrador o kiosco.",
+            "example": true
+          },
+          "fechaEmision": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Fecha y hora de emisión o última reactivación del código QR."
+          },
+          "fechaExpiracion": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Fecha límite de vigencia de la credencial digital (null si no tiene vencimiento fijo)."
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Fecha de última modificación del registro de credencial."
+          }
+        },
+        "required": [
+          "id",
+          "usuarioId",
+          "qrTokenHash",
+          "estaActiva",
+          "fechaEmision",
+          "fechaExpiracion",
+          "updatedAt"
+        ]
+      },
+      "UsuarioConCredencialDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identificador único UUID del usuario.",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "matriculaOIdentificador": {
+            "type": "string",
+            "description": "Matrícula escolar o identificador institucional único.",
+            "example": "202614098"
+          },
+          "nombre": {
+            "type": "string",
+            "description": "Nombre(s) de pila del usuario.",
+            "example": "María Fernanda"
+          },
+          "apellidos": {
+            "type": "string",
+            "description": "Apellidos paterno y materno del usuario.",
+            "example": "González Rojas"
+          },
+          "email": {
+            "type": "string",
+            "description": "Correo electrónico registrado.",
+            "example": "mfernanda.gonzalez@universidad.edu.mx"
+          },
+          "telefono": {
+            "type": "string",
+            "nullable": true,
+            "description": "Teléfono de contacto (null si no fue proporcionado).",
+            "example": "+525512345678"
+          },
+          "fotografiaUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "URL o ruta de la fotografía de perfil para la credencial digital.",
+            "example": "https://storage.bibliotk.edu.mx/perfiles/202614098.webp"
+          },
+          "carreraOArea": {
+            "type": "string",
+            "nullable": true,
+            "description": "Programa educativo o área de adscripción.",
+            "example": "Ingeniería en Sistemas Computacionales"
+          },
+          "rol": {
+            "description": "Nivel de acceso asignado ('ADMIN', 'BIBLIOTECARIO', 'LECTOR').",
+            "example": "LECTOR",
+            "default": "LECTOR",
+            "enum": [
+              "ADMIN",
+              "BIBLIOTECARIO",
+              "LECTOR"
+            ],
+            "type": "string"
+          },
+          "estado": {
+            "description": "Estado actual de la cuenta ('PENDIENTE', 'ACTIVO', 'RECHAZADO', 'SUSPENDIDO', 'INACTIVO').",
+            "example": "ACTIVO",
+            "default": "PENDIENTE",
+            "enum": [
+              "PENDIENTE",
+              "ACTIVO",
+              "RECHAZADO",
+              "SUSPENDIDO",
+              "INACTIVO"
+            ],
+            "type": "string"
+          },
+          "limiteLibros": {
+            "type": "number",
+            "description": "Cantidad máxima de libros permitidos en préstamo simultáneo.",
+            "example": 3
+          },
+          "diasPrestamo": {
+            "type": "number",
+            "description": "Plazo máximo en días autorizado para préstamos de este usuario.",
+            "example": 14
+          },
+          "aprobadoPorId": {
+            "type": "string",
+            "nullable": true,
+            "description": "UUID del administrador o bibliotecario que dictaminó la cuenta.",
+            "example": "770e8400-e29b-41d4-a716-446655440099"
+          },
+          "fechaAprobacion": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Fecha y hora en que fue aprobada la cuenta."
+          },
+          "motivoRechazoOSuspension": {
+            "type": "string",
+            "nullable": true,
+            "description": "Motivo registrado en caso de rechazo o suspensión de la cuenta."
+          },
+          "ultimoAcceso": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Fecha y hora del último inicio de sesión exitoso."
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Fecha de creación de la solicitud o registro."
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Fecha de última modificación del registro."
+          },
+          "credencialQr": {
+            "nullable": true,
+            "description": "Datos de la credencial digital QR asociada al usuario (o null si aún no ha sido emitida).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CredencialQrDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "matriculaOIdentificador",
+          "nombre",
+          "apellidos",
+          "email",
+          "telefono",
+          "fotografiaUrl",
+          "carreraOArea",
+          "rol",
+          "estado",
+          "limiteLibros",
+          "diasPrestamo",
+          "aprobadoPorId",
+          "fechaAprobacion",
+          "motivoRechazoOSuspension",
+          "ultimoAcceso",
+          "createdAt",
+          "updatedAt",
+          "credencialQr"
+        ]
+      },
+      "MetadatosPaginacionUsuariosDto": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "number",
+            "description": "Página actual consultada.",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "description": "Límite de registros por página.",
+            "example": 10
+          },
+          "totalItems": {
+            "type": "number",
+            "description": "Total de usuarios que coinciden con los criterios de búsqueda.",
+            "example": 25
+          },
+          "totalPages": {
+            "type": "number",
+            "description": "Total de páginas disponibles.",
+            "example": 3
+          }
+        },
+        "required": [
+          "page",
+          "limit",
+          "totalItems",
+          "totalPages"
+        ]
+      },
+      "PaginatedUsuariosResponseDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "description": "Lista de usuarios de la página actual con el estado de su credencial QR.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsuarioConCredencialDto"
+            }
+          },
+          "meta": {
+            "description": "Metadatos de paginación.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MetadatosPaginacionUsuariosDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ]
+      },
+      "DictaminarUsuarioDto": {
+        "type": "object",
+        "properties": {
+          "nuevoEstado": {
+            "type": "string",
+            "description": "Nuevo estado de la cuenta tras la revisión administrativa ('ACTIVO', 'RECHAZADO' o 'SUSPENDIDO').",
+            "example": "ACTIVO",
+            "enum": [
+              "ACTIVO",
+              "RECHAZADO",
+              "SUSPENDIDO"
+            ]
+          },
+          "aprobadoPorId": {
+            "type": "string",
+            "description": "Identificador UUID del administrador o bibliotecario que ejecuta el dictamen.",
+            "example": "770e8400-e29b-41d4-a716-446655440099",
+            "format": "uuid"
+          },
+          "motivoRechazoOSuspension": {
+            "type": "string",
+            "nullable": true,
+            "description": "Motivo o justificación administrativa (obligatorio cuando nuevoEstado es 'RECHAZADO' o 'SUSPENDIDO').",
+            "example": "Comprobante de inscripción ilegible o matrícula no vigente en el semestre actual.",
+            "maxLength": 1000
+          },
+          "fechaExpiracionCredencial": {
+            "type": "string",
+            "nullable": true,
+            "description": "Fecha límite opcional de vigencia para la credencial digital QR en formato ISO 8601 (aplicable al aprobar a 'ACTIVO').",
+            "example": "2027-06-30T23:59:59.000Z"
+          }
+        },
+        "required": [
+          "nuevoEstado",
+          "aprobadoPorId"
+        ]
+      },
+      "DictamenUsuarioResponseDto": {
+        "type": "object",
+        "properties": {
+          "usuario": {
+            "description": "Datos actualizados del usuario tras aplicar el dictamen administrativo.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UsuarioPublicoDto"
+              }
+            ]
+          },
+          "credencialQr": {
+            "nullable": true,
+            "description": "Credencial digital QR emitida, reactivada o desactivada durante la transacción ACID (null si fue rechazado sin credencial previa).",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CredencialQrDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "usuario",
+          "credencialQr"
+        ]
+      },
+      "ExpedienteCredencialQrDto": {
+        "type": "object",
+        "properties": {
+          "usuario": {
+            "description": "Datos del expediente del lector titular para renderizar el gafete digital en la PWA móvil.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UsuarioPublicoDto"
+              }
+            ]
+          },
+          "credencialQr": {
+            "description": "Credencial digital activa con su `qrTokenHash` y vigencia.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CredencialQrDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "usuario",
+          "credencialQr"
+        ]
+      },
+      "ValidacionQrMostradorDto": {
+        "type": "object",
+        "properties": {
+          "valido": {
+            "type": "boolean",
+            "description": "Indica que el código QR escaneado y la cuenta del lector son válidos para operar préstamos.",
+            "example": true
+          },
+          "usuario": {
+            "description": "Expediente completo del lector validado (incluye `limiteLibros` y `diasPrestamo` para el módulo de préstamos).",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UsuarioPublicoDto"
+              }
+            ]
+          },
+          "credencialQr": {
+            "description": "Datos de la credencial QR escaneada en mostrador o kiosco.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CredencialQrDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "valido",
+          "usuario",
+          "credencialQr"
+        ]
       }
     }
   }

@@ -1,0 +1,289 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { Test, type TestingModule } from '@nestjs/testing';
+import * as bcrypt from 'bcrypt';
+import type {
+  CredencialQrRecord,
+  UsuarioRecord,
+} from '../../database/schema/usuarios.schema';
+import type { CrearSolicitudUsuarioDto } from './dto/crear-solicitud-usuario.dto';
+import type { DictaminarUsuarioDto } from './dto/dictaminar-usuario.dto';
+import { UsuariosRepository } from './repositories/usuarios.repository';
+import { UsuariosService } from './usuarios.service';
+
+describe('UsuariosService', () => {
+  let service: UsuariosService;
+  let repository: jest.Mocked<
+    Pick<
+      UsuariosRepository,
+      | 'findById'
+      | 'findByEmail'
+      | 'findByMatricula'
+      | 'createSolicitud'
+      | 'findPaginated'
+      | 'dictaminarEnTransaccion'
+      | 'findExpedienteCredencialByUsuarioId'
+      | 'findByQrTokenHash'
+    >
+  >;
+
+  const mockLectorPendiente: UsuarioRecord = {
+    id: '550e8400-e29b-41d4-a716-446655440000',
+    matriculaOIdentificador: '202614098',
+    nombre: 'María Fernanda',
+    apellidos: 'González Rojas',
+    email: 'mfernanda.gonzalez@universidad.edu.mx',
+    passwordHash: '$2b$10$hashedPasswordMock',
+    telefono: '+525512345678',
+    fotografiaUrl: 'https://storage.bibliotk.edu.mx/perfiles/202614098.webp',
+    carreraOArea: 'Ingeniería en Sistemas Computacionales',
+    rol: 'LECTOR',
+    estado: 'PENDIENTE',
+    limiteLibros: 3,
+    diasPrestamo: 14,
+    aprobadoPorId: null,
+    fechaAprobacion: null,
+    motivoRechazoOSuspension: null,
+    ultimoAcceso: null,
+    createdAt: new Date('2026-11-01T10:00:00.000Z'),
+    updatedAt: new Date('2026-11-01T10:00:00.000Z'),
+  };
+
+  const mockAdmin: UsuarioRecord = {
+    ...mockLectorPendiente,
+    id: '770e8400-e29b-41d4-a716-446655440099',
+    matriculaOIdentificador: 'ADM-001',
+    nombre: 'Carlos',
+    apellidos: 'Ramírez',
+    email: 'admin@bibliotk.edu.mx',
+    rol: 'ADMIN',
+    estado: 'ACTIVO',
+  };
+
+  const mockCredencialActiva: CredencialQrRecord = {
+    id: '880e8400-e29b-41d4-a716-446655440011',
+    usuarioId: mockLectorPendiente.id,
+    qrTokenHash:
+      '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
+    estaActiva: true,
+    fechaEmision: new Date('2026-11-02T12:00:00.000Z'),
+    fechaExpiracion: new Date('2028-11-02T12:00:00.000Z'),
+    updatedAt: new Date('2026-11-02T12:00:00.000Z'),
+  };
+
+  beforeEach(async () => {
+    repository = {
+      findById: jest.fn(),
+      findByEmail: jest.fn(),
+      findByMatricula: jest.fn(),
+      createSolicitud: jest.fn(),
+      findPaginated: jest.fn(),
+      dictaminarEnTransaccion: jest.fn(),
+      findExpedienteCredencialByUsuarioId: jest.fn(),
+      findByQrTokenHash: jest.fn(),
+    };
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        UsuariosService,
+        {
+          provide: UsuariosRepository,
+          useValue: repository,
+        },
+      ],
+    }).compile();
+
+    service = module.get<UsuariosService>(UsuariosService);
+  });
+
+  describe('crearSolicitud', () => {
+    const solicitudDto: CrearSolicitudUsuarioDto = {
+      matriculaOIdentificador: '202614098',
+      nombre: 'María Fernanda',
+      apellidos: 'González Rojas',
+      email: 'mfernanda.gonzalez@universidad.edu.mx',
+      password: 'Password#2026',
+      telefono: '+525512345678',
+      fotografiaUrl: 'https://storage.bibliotk.edu.mx/perfiles/202614098.webp',
+      carreraOArea: 'Ingeniería en Sistemas Computacionales',
+    };
+
+    it('debe crear una solicitud en estado PENDIENTE con rol LECTOR y ocultar passwordHash', async () => {
+      repository.findByEmail.mockResolvedValue(undefined);
+      repository.findByMatricula.mockResolvedValue(undefined);
+      repository.createSolicitud.mockResolvedValue(mockLectorPendiente);
+
+      const result = await service.crearSolicitud(solicitudDto);
+
+      expect(repository.findByEmail).toHaveBeenCalledWith(
+        'mfernanda.gonzalez@universidad.edu.mx',
+      );
+      expect(repository.findByMatricula).toHaveBeenCalledWith('202614098');
+      expect(repository.createSolicitud).toHaveBeenCalledTimes(1);
+
+      const payloadInsertado = repository.createSolicitud.mock.calls[0][0];
+      expect(payloadInsertado.rol).toBe('LECTOR');
+      expect(payloadInsertado.estado).toBe('PENDIENTE');
+      expect(
+        await bcrypt.compare('Password#2026', payloadInsertado.passwordHash),
+      ).toBe(true);
+      expect('passwordHash' in result).toBe(false);
+      expect(result.estado).toBe('PENDIENTE');
+    });
+
+    it('debe lanzar ConflictException si el email ya está registrado', async () => {
+      repository.findByEmail.mockResolvedValue(mockLectorPendiente);
+
+      await expect(service.crearSolicitud(solicitudDto)).rejects.toThrow(
+        ConflictException,
+      );
+      expect(repository.createSolicitud).not.toHaveBeenCalled();
+    });
+
+    it('debe lanzar ConflictException si la matrícula ya está registrada', async () => {
+      repository.findByEmail.mockResolvedValue(undefined);
+      repository.findByMatricula.mockResolvedValue(mockLectorPendiente);
+
+      await expect(service.crearSolicitud(solicitudDto)).rejects.toThrow(
+        ConflictException,
+      );
+      expect(repository.createSolicitud).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('dictaminarUsuario', () => {
+    it('debe aprobar un usuario a ACTIVO y generar un qrTokenHash de 64 caracteres hexadecimales', async () => {
+      const usuarioActivo: UsuarioRecord = {
+        ...mockLectorPendiente,
+        estado: 'ACTIVO',
+        aprobadoPorId: mockAdmin.id,
+        fechaAprobacion: new Date(),
+      };
+
+      repository.findById
+        .mockResolvedValueOnce(mockLectorPendiente)
+        .mockResolvedValueOnce(mockAdmin);
+      repository.dictaminarEnTransaccion.mockResolvedValue({
+        usuario: usuarioActivo,
+        credencialQr: mockCredencialActiva,
+      });
+
+      const dto: DictaminarUsuarioDto = {
+        nuevoEstado: 'ACTIVO',
+        aprobadoPorId: mockAdmin.id,
+      };
+
+      const result = await service.dictaminarUsuario(
+        mockLectorPendiente.id,
+        dto,
+      );
+
+      expect(repository.dictaminarEnTransaccion).toHaveBeenCalledTimes(1);
+      const txArgs = repository.dictaminarEnTransaccion.mock.calls[0][0];
+      expect(txArgs.nuevoEstado).toBe('ACTIVO');
+      expect(txArgs.qrTokenHash).toMatch(/^[a-f0-9]{64}$/);
+      expect(result.usuario.estado).toBe('ACTIVO');
+      expect(result.credencialQr?.estaActiva).toBe(true);
+    });
+
+    it('debe lanzar BadRequestException si se rechaza o suspende sin motivoRechazoOSuspension', async () => {
+      repository.findById
+        .mockResolvedValueOnce(mockLectorPendiente)
+        .mockResolvedValueOnce(mockAdmin);
+
+      const dto: DictaminarUsuarioDto = {
+        nuevoEstado: 'RECHAZADO',
+        aprobadoPorId: mockAdmin.id,
+        motivoRechazoOSuspension: '   ',
+      };
+
+      await expect(
+        service.dictaminarUsuario(mockLectorPendiente.id, dto),
+      ).rejects.toThrow(BadRequestException);
+      expect(repository.dictaminarEnTransaccion).not.toHaveBeenCalled();
+    });
+
+    it('debe lanzar ForbiddenException si el aprobador tiene rol LECTOR', async () => {
+      repository.findById
+        .mockResolvedValueOnce(mockLectorPendiente)
+        .mockResolvedValueOnce(mockLectorPendiente);
+
+      const dto: DictaminarUsuarioDto = {
+        nuevoEstado: 'ACTIVO',
+        aprobadoPorId: mockLectorPendiente.id,
+      };
+
+      await expect(
+        service.dictaminarUsuario(mockLectorPendiente.id, dto),
+      ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('obtenerCredencialDigital', () => {
+    it('debe devolver el expediente y la credencial cuando el usuario está ACTIVO y su QR está activo', async () => {
+      repository.findExpedienteCredencialByUsuarioId.mockResolvedValue({
+        usuario: { ...mockLectorPendiente, estado: 'ACTIVO' },
+        credencialQr: mockCredencialActiva,
+      });
+
+      const result = await service.obtenerCredencialDigital(
+        mockLectorPendiente.id,
+      );
+
+      expect(result.usuario.id).toBe(mockLectorPendiente.id);
+      expect(result.credencialQr.qrTokenHash).toBe(
+        mockCredencialActiva.qrTokenHash,
+      );
+    });
+
+    it('debe lanzar ForbiddenException si el usuario no está ACTIVO', async () => {
+      repository.findExpedienteCredencialByUsuarioId.mockResolvedValue({
+        usuario: mockLectorPendiente,
+        credencialQr: null,
+      });
+
+      await expect(
+        service.obtenerCredencialDigital(mockLectorPendiente.id),
+      ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('validarTokenQrMostrador', () => {
+    it('debe validar exitosamente un token QR activo de un lector ACTIVO', async () => {
+      repository.findByQrTokenHash.mockResolvedValue({
+        usuario: { ...mockLectorPendiente, estado: 'ACTIVO' },
+        credencialQr: mockCredencialActiva,
+      });
+
+      const result = await service.validarTokenQrMostrador(
+        mockCredencialActiva.qrTokenHash,
+      );
+
+      expect(result.valido).toBe(true);
+      expect(result.usuario.matriculaOIdentificador).toBe('202614098');
+    });
+
+    it('debe lanzar NotFoundException si el token QR no existe', async () => {
+      repository.findByQrTokenHash.mockResolvedValue(undefined);
+
+      await expect(
+        service.validarTokenQrMostrador('token-inexistente'),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('debe lanzar ForbiddenException si la credencial QR está desactivada', async () => {
+      repository.findByQrTokenHash.mockResolvedValue({
+        usuario: { ...mockLectorPendiente, estado: 'SUSPENDIDO' },
+        credencialQr: { ...mockCredencialActiva, estaActiva: false },
+      });
+
+      await expect(
+        service.validarTokenQrMostrador(mockCredencialActiva.qrTokenHash),
+      ).rejects.toThrow(ForbiddenException);
+    });
+  });
+});
