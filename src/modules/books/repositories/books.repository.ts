@@ -5,14 +5,17 @@ import {
   type DrizzleDatabase,
 } from '../../../database/database.provider';
 import {
-  bookCopies,
-  books,
+  autores,
+  categorias,
   DEFAULT_BOOK_COVER_PLACEHOLDER,
-  type BookCopyRecord,
-  type BookRecord,
-  type EstadoDisponibilidadCopia,
-  type EstadoFisicoCopia,
-  type NewBookCopyRecord,
+  ejemplares,
+  libros,
+  librosAutores,
+  type EjemplarRecord,
+  type EstadoEjemplar,
+  type FormatoMaterial,
+  type LibroRecord,
+  type NuevoEjemplarRecord,
   type TipoAdquisicion,
 } from '../../../database/schema/books.schema';
 import type { InventoryQueryDto } from '../dto/inventory-query.dto';
@@ -20,20 +23,31 @@ import type { InventoryQueryDto } from '../dto/inventory-query.dto';
 export interface CreateBookMetadataInput {
   isbn: string | null;
   titulo: string;
+  subtitulo?: string | null;
   autor: string;
   editorial: string | null;
-  genero: string | null;
+  categoria: string | null;
   anioPublicacion: number | null;
+  edicion?: string | null;
+  idioma?: string | null;
+  numeroPaginas?: number | null;
+  descripcion?: string | null;
   portadaUrl: string | null;
+  formato?: FormatoMaterial;
+  urlRecursoDigital?: string | null;
+  extraidoDeApi?: boolean;
 }
 
 export interface CreateCopiesBatchInput {
-  codigosInternos: string[];
-  tipoAdquisicion: TipoAdquisicion;
-  ubicacionPasillo: string;
-  ubicacionEstante: string;
-  estadoFisico: EstadoFisicoCopia;
-  notasAdministrativas: string | null;
+  codigosInventario: string[];
+  signaturaTopografica: string;
+  pasillo: string;
+  estante: string;
+  nivelRepisa?: string | null;
+  adquisicion: TipoAdquisicion;
+  costoEstimado?: string | null;
+  donadorOProveedor?: string | null;
+  observacionesCondicion: string | null;
 }
 
 export interface CreateBookWithCopiesTxInput {
@@ -41,23 +55,36 @@ export interface CreateBookWithCopiesTxInput {
   copiesBatch: CreateCopiesBatchInput;
 }
 
-export interface CreatedBookBatchResult {
-  book: BookRecord;
-  copies: BookCopyRecord[];
-  reusedExistingBook: boolean;
-}
-
-export interface InventoryBookItem {
+export interface BookSummaryRecord {
   id: string;
   isbn: string | null;
   titulo: string;
+  subtitulo: string | null;
   autor: string;
   editorial: string | null;
-  genero: string | null;
   anioPublicacion: number | null;
+  edicion: string | null;
+  idioma: string | null;
+  numeroPaginas: number | null;
+  descripcion: string | null;
   portadaUrl: string;
+  formato: FormatoMaterial;
+  urlRecursoDigital: string | null;
+  categoriaId: number | null;
+  categoria: string | null;
+  extraidoDeApi: boolean;
+  registradoPorId: string | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+export interface CreatedBookBatchResult {
+  book: BookSummaryRecord;
+  copies: EjemplarRecord[];
+  reusedExistingBook: boolean;
+}
+
+export interface InventoryBookItem extends BookSummaryRecord {
   totalCopies: number;
   availableCopies: number;
   loanedCopies: number;
@@ -65,42 +92,68 @@ export interface InventoryBookItem {
 }
 
 export interface UpdateCopyStatusChanges {
-  estadoFisico?: EstadoFisicoCopia;
-  estadoDisponibilidad?: EstadoDisponibilidadCopia;
-  ubicacionPasillo?: string;
-  ubicacionEstante?: string;
-  notasAdministrativas?: string | null;
+  estado?: EstadoEjemplar;
+  signaturaTopografica?: string;
+  pasillo?: string;
+  estante?: string;
+  nivelRepisa?: string | null;
+  observacionesCondicion?: string | null;
 }
 
 @Injectable()
 export class BooksRepository {
   constructor(@Inject(DRIZZLE_DB) private readonly db: DrizzleDatabase) {}
 
-  async findByIsbn(isbn: string): Promise<BookRecord | undefined> {
+  async findByIsbn(isbn: string): Promise<BookSummaryRecord | undefined> {
+    const [row] = await this.db
+      .select({
+        id: libros.id,
+        isbn: libros.isbn,
+        titulo: libros.titulo,
+        subtitulo: libros.subtitulo,
+        autor: sql<string>`COALESCE(STRING_AGG(DISTINCT ${autores.nombreCompleto}, ', '), 'Autor Desconocido')`,
+        editorial: libros.editorial,
+        anioPublicacion: libros.anioPublicacion,
+        edicion: libros.edicion,
+        idioma: libros.idioma,
+        numeroPaginas: libros.numeroPaginas,
+        descripcion: libros.descripcion,
+        portadaUrl: sql<string>`COALESCE(${libros.portadaUrl}, ${DEFAULT_BOOK_COVER_PLACEHOLDER})`,
+        formato: libros.formato,
+        urlRecursoDigital: libros.urlRecursoDigital,
+        categoriaId: libros.categoriaId,
+        categoria: categorias.nombre,
+        extraidoDeApi: libros.extraidoDeApi,
+        registradoPorId: libros.registradoPorId,
+        createdAt: libros.createdAt,
+        updatedAt: libros.updatedAt,
+      })
+      .from(libros)
+      .leftJoin(categorias, eq(libros.categoriaId, categorias.id))
+      .leftJoin(librosAutores, eq(librosAutores.libroId, libros.id))
+      .leftJoin(autores, eq(librosAutores.autorId, autores.id))
+      .where(eq(libros.isbn, isbn))
+      .groupBy(libros.id, categorias.nombre)
+      .limit(1);
+
+    return row;
+  }
+
+  async findById(id: string): Promise<LibroRecord | undefined> {
     const [book] = await this.db
       .select()
-      .from(books)
-      .where(eq(books.isbn, isbn))
+      .from(libros)
+      .where(eq(libros.id, id))
       .limit(1);
 
     return book;
   }
 
-  async findById(id: string): Promise<BookRecord | undefined> {
-    const [book] = await this.db
-      .select()
-      .from(books)
-      .where(eq(books.id, id))
-      .limit(1);
-
-    return book;
-  }
-
-  async findCopyById(copyId: string): Promise<BookCopyRecord | undefined> {
+  async findCopyById(copyId: string): Promise<EjemplarRecord | undefined> {
     const [copy] = await this.db
       .select()
-      .from(bookCopies)
-      .where(eq(bookCopies.id, copyId))
+      .from(ejemplares)
+      .where(eq(ejemplares.id, copyId))
       .limit(1);
 
     return copy;
@@ -110,14 +163,37 @@ export class BooksRepository {
     input: CreateBookWithCopiesTxInput,
   ): Promise<CreatedBookBatchResult> {
     return this.db.transaction(async (tx) => {
-      let targetBook: BookRecord | undefined;
+      let targetBook: LibroRecord | undefined;
       let reusedExistingBook = false;
+      let categoriaId: number | null = null;
+      let resolvedCategoria: string | null = input.book.categoria;
+
+      if (input.book.categoria && input.book.categoria.trim().length > 0) {
+        const cleanCategory = input.book.categoria.trim().slice(0, 80);
+        const [existingCat] = await tx
+          .select()
+          .from(categorias)
+          .where(sql`LOWER(${categorias.nombre}) = LOWER(${cleanCategory})`)
+          .limit(1);
+
+        if (existingCat) {
+          categoriaId = existingCat.id;
+          resolvedCategoria = existingCat.nombre;
+        } else {
+          const [createdCat] = await tx
+            .insert(categorias)
+            .values({ nombre: cleanCategory })
+            .returning();
+          categoriaId = createdCat.id;
+          resolvedCategoria = createdCat.nombre;
+        }
+      }
 
       if (input.book.isbn) {
         const [existing] = await tx
           .select()
-          .from(books)
-          .where(eq(books.isbn, input.book.isbn))
+          .from(libros)
+          .where(eq(libros.isbn, input.book.isbn))
           .limit(1);
 
         if (existing) {
@@ -126,47 +202,109 @@ export class BooksRepository {
         }
       }
 
-      if (!targetBook) {
-        const resolvedCoverUrl =
-          input.book.portadaUrl && input.book.portadaUrl.trim().length > 0
-            ? input.book.portadaUrl.trim()
-            : DEFAULT_BOOK_COVER_PLACEHOLDER;
+      const resolvedCoverUrl =
+        input.book.portadaUrl && input.book.portadaUrl.trim().length > 0
+          ? input.book.portadaUrl.trim()
+          : DEFAULT_BOOK_COVER_PLACEHOLDER;
 
+      if (!targetBook) {
         const [createdBook] = await tx
-          .insert(books)
+          .insert(libros)
           .values({
             isbn: input.book.isbn,
             titulo: input.book.titulo,
-            autor: input.book.autor,
+            subtitulo: input.book.subtitulo ?? null,
             editorial: input.book.editorial,
-            genero: input.book.genero,
             anioPublicacion: input.book.anioPublicacion,
+            edicion: input.book.edicion ?? null,
+            idioma: input.book.idioma ?? 'Español',
+            numeroPaginas: input.book.numeroPaginas ?? null,
+            descripcion: input.book.descripcion ?? null,
             portadaUrl: resolvedCoverUrl,
+            formato: input.book.formato ?? 'FISICO',
+            urlRecursoDigital: input.book.urlRecursoDigital ?? null,
+            categoriaId,
+            extraidoDeApi: input.book.extraidoDeApi ?? false,
           })
           .returning();
 
         targetBook = createdBook;
+
+        const authorNames = input.book.autor
+          .split(',')
+          .map((name) => name.trim())
+          .filter((name) => name.length > 0);
+
+        for (let idx = 0; idx < authorNames.length; idx += 1) {
+          const authorName = authorNames[idx].slice(0, 150);
+          let [existingAuthor] = await tx
+            .select()
+            .from(autores)
+            .where(sql`LOWER(${autores.nombreCompleto}) = LOWER(${authorName})`)
+            .limit(1);
+
+          if (!existingAuthor) {
+            const [createdAuthor] = await tx
+              .insert(autores)
+              .values({ nombreCompleto: authorName })
+              .returning();
+            existingAuthor = createdAuthor;
+          }
+
+          await tx
+            .insert(librosAutores)
+            .values({
+              libroId: targetBook.id,
+              autorId: existingAuthor.id,
+              esAutorPrincipal: idx === 0,
+            })
+            .onConflictDoNothing();
+        }
       }
 
-      const copiesPayload: NewBookCopyRecord[] =
-        input.copiesBatch.codigosInternos.map((codigoInterno) => ({
-          bookId: targetBook.id,
-          codigoInterno,
-          tipoAdquisicion: input.copiesBatch.tipoAdquisicion,
-          estadoFisico: input.copiesBatch.estadoFisico,
-          estadoDisponibilidad: 'AVAILABLE',
-          ubicacionPasillo: input.copiesBatch.ubicacionPasillo,
-          ubicacionEstante: input.copiesBatch.ubicacionEstante,
-          notasAdministrativas: input.copiesBatch.notasAdministrativas,
+      const copiesPayload: NuevoEjemplarRecord[] =
+        input.copiesBatch.codigosInventario.map((codigoInventario) => ({
+          libroId: targetBook.id,
+          codigoInventario,
+          signaturaTopografica: input.copiesBatch.signaturaTopografica,
+          pasillo: input.copiesBatch.pasillo,
+          estante: input.copiesBatch.estante,
+          nivelRepisa: input.copiesBatch.nivelRepisa ?? null,
+          adquisicion: input.copiesBatch.adquisicion,
+          costoEstimado: input.copiesBatch.costoEstimado ?? null,
+          donadorOProveedor: input.copiesBatch.donadorOProveedor ?? null,
+          estado: 'DISPONIBLE',
+          observacionesCondicion: input.copiesBatch.observacionesCondicion,
         }));
 
       const insertedCopies = await tx
-        .insert(bookCopies)
+        .insert(ejemplares)
         .values(copiesPayload)
         .returning();
 
       return {
-        book: targetBook,
+        book: {
+          id: targetBook.id,
+          isbn: targetBook.isbn,
+          titulo: targetBook.titulo,
+          subtitulo: targetBook.subtitulo,
+          autor: input.book.autor,
+          editorial: targetBook.editorial,
+          anioPublicacion: targetBook.anioPublicacion,
+          edicion: targetBook.edicion,
+          idioma: targetBook.idioma,
+          numeroPaginas: targetBook.numeroPaginas,
+          descripcion: targetBook.descripcion,
+          portadaUrl: targetBook.portadaUrl ?? DEFAULT_BOOK_COVER_PLACEHOLDER,
+          formato: targetBook.formato,
+          urlRecursoDigital: targetBook.urlRecursoDigital,
+          categoriaId: targetBook.categoriaId,
+          categoria: resolvedCategoria,
+          extraidoDeApi: targetBook.extraidoDeApi,
+          registradoPorId: targetBook.registradoPorId,
+          createdAt: targetBook.createdAt,
+          updatedAt: targetBook.updatedAt,
+        },
         copies: insertedCopies,
         reusedExistingBook,
       };
@@ -185,46 +323,74 @@ export class BooksRepository {
     if (query.search && query.search.trim().length > 0) {
       const pattern = `%${query.search.trim()}%`;
       const searchCondition = or(
-        ilike(books.titulo, pattern),
-        ilike(books.autor, pattern),
-        ilike(books.editorial, pattern),
-        ilike(books.isbn, pattern),
+        ilike(libros.titulo, pattern),
+        ilike(libros.subtitulo, pattern),
+        ilike(libros.editorial, pattern),
+        ilike(libros.isbn, pattern),
+        exists(
+          this.db
+            .select({ id: autores.id })
+            .from(librosAutores)
+            .innerJoin(autores, eq(librosAutores.autorId, autores.id))
+            .where(
+              and(
+                eq(librosAutores.libroId, libros.id),
+                ilike(autores.nombreCompleto, pattern),
+              ),
+            ),
+        ),
       );
       if (searchCondition) {
         conditions.push(searchCondition);
       }
     }
 
-    if (query.genero && query.genero.trim().length > 0) {
-      conditions.push(ilike(books.genero, `%${query.genero.trim()}%`));
-    }
-
-    if (query.tipoAdquisicion) {
+    if (query.categoria && query.categoria.trim().length > 0) {
       conditions.push(
         exists(
           this.db
-            .select({ id: bookCopies.id })
-            .from(bookCopies)
+            .select({ id: categorias.id })
+            .from(categorias)
             .where(
               and(
-                eq(bookCopies.bookId, books.id),
-                eq(bookCopies.tipoAdquisicion, query.tipoAdquisicion),
+                eq(categorias.id, libros.categoriaId),
+                ilike(categorias.nombre, `%${query.categoria.trim()}%`),
               ),
             ),
         ),
       );
     }
 
-    if (query.estadoDisponibilidad) {
+    if (query.formato) {
+      conditions.push(eq(libros.formato, query.formato));
+    }
+
+    if (query.adquisicion) {
       conditions.push(
         exists(
           this.db
-            .select({ id: bookCopies.id })
-            .from(bookCopies)
+            .select({ id: ejemplares.id })
+            .from(ejemplares)
             .where(
               and(
-                eq(bookCopies.bookId, books.id),
-                eq(bookCopies.estadoDisponibilidad, query.estadoDisponibilidad),
+                eq(ejemplares.libroId, libros.id),
+                eq(ejemplares.adquisicion, query.adquisicion),
+              ),
+            ),
+        ),
+      );
+    }
+
+    if (query.estado) {
+      conditions.push(
+        exists(
+          this.db
+            .select({ id: ejemplares.id })
+            .from(ejemplares)
+            .where(
+              and(
+                eq(ejemplares.libroId, libros.id),
+                eq(ejemplares.estado, query.estado),
               ),
             ),
         ),
@@ -235,35 +401,46 @@ export class BooksRepository {
 
     const [countRow] = await this.db
       .select({
-        count: sql<number>`CAST(COUNT(DISTINCT ${books.id}) AS INTEGER)`,
+        count: sql<number>`CAST(COUNT(DISTINCT ${libros.id}) AS INTEGER)`,
       })
-      .from(books)
+      .from(libros)
       .where(whereClause);
 
     const totalItems = Number(countRow?.count ?? 0);
 
     const rows = await this.db
       .select({
-        id: books.id,
-        isbn: books.isbn,
-        titulo: books.titulo,
-        autor: books.autor,
-        editorial: books.editorial,
-        genero: books.genero,
-        anioPublicacion: books.anioPublicacion,
-        portadaUrl: books.portadaUrl,
-        createdAt: books.createdAt,
-        updatedAt: books.updatedAt,
-        totalCopies: sql<number>`CAST(COUNT(${bookCopies.id}) AS INTEGER)`,
-        availableCopies: sql<number>`CAST(COUNT(CASE WHEN ${bookCopies.estadoDisponibilidad} = 'AVAILABLE' THEN 1 END) AS INTEGER)`,
-        loanedCopies: sql<number>`CAST(COUNT(CASE WHEN ${bookCopies.estadoDisponibilidad} = 'LOANED' THEN 1 END) AS INTEGER)`,
-        unavailableCopies: sql<number>`CAST(COUNT(CASE WHEN ${bookCopies.estadoDisponibilidad} IN ('MAINTENANCE', 'LOST', 'RETIRED') THEN 1 END) AS INTEGER)`,
+        id: libros.id,
+        isbn: libros.isbn,
+        titulo: libros.titulo,
+        subtitulo: libros.subtitulo,
+        autor: sql<string>`COALESCE((SELECT STRING_AGG(a.nombre_completo, ', ') FROM libros_autores la JOIN autores a ON a.id = la.autor_id WHERE la.libro_id = ${libros.id}), 'Autor Desconocido')`,
+        editorial: libros.editorial,
+        anioPublicacion: libros.anioPublicacion,
+        edicion: libros.edicion,
+        idioma: libros.idioma,
+        numeroPaginas: libros.numeroPaginas,
+        descripcion: libros.descripcion,
+        portadaUrl: sql<string>`COALESCE(${libros.portadaUrl}, ${DEFAULT_BOOK_COVER_PLACEHOLDER})`,
+        formato: libros.formato,
+        urlRecursoDigital: libros.urlRecursoDigital,
+        categoriaId: libros.categoriaId,
+        categoria: categorias.nombre,
+        extraidoDeApi: libros.extraidoDeApi,
+        registradoPorId: libros.registradoPorId,
+        createdAt: libros.createdAt,
+        updatedAt: libros.updatedAt,
+        totalCopies: sql<number>`CAST(COUNT(${ejemplares.id}) AS INTEGER)`,
+        availableCopies: sql<number>`CAST(COUNT(CASE WHEN ${ejemplares.estado} = 'DISPONIBLE' THEN 1 END) AS INTEGER)`,
+        loanedCopies: sql<number>`CAST(COUNT(CASE WHEN ${ejemplares.estado} = 'PRESTADO' THEN 1 END) AS INTEGER)`,
+        unavailableCopies: sql<number>`CAST(COUNT(CASE WHEN ${ejemplares.estado} IN ('SOLO_SALA', 'EN_REPARACION', 'EXTRAVIADO', 'BAJA') THEN 1 END) AS INTEGER)`,
       })
-      .from(books)
-      .leftJoin(bookCopies, eq(bookCopies.bookId, books.id))
+      .from(libros)
+      .leftJoin(categorias, eq(libros.categoriaId, categorias.id))
+      .leftJoin(ejemplares, eq(ejemplares.libroId, libros.id))
       .where(whereClause)
-      .groupBy(books.id)
-      .orderBy(desc(books.createdAt))
+      .groupBy(libros.id, categorias.nombre)
+      .orderBy(desc(libros.createdAt))
       .limit(limit)
       .offset(offset);
 
@@ -284,14 +461,34 @@ export class BooksRepository {
   async updateCopyStatus(
     copyId: string,
     changes: UpdateCopyStatusChanges,
-  ): Promise<BookCopyRecord | undefined> {
+  ): Promise<EjemplarRecord | undefined> {
+    const updatePayload: Partial<NuevoEjemplarRecord> = {
+      updatedAt: new Date(),
+    };
+
+    if (changes.estado !== undefined) {
+      updatePayload.estado = changes.estado;
+    }
+    if (changes.signaturaTopografica !== undefined) {
+      updatePayload.signaturaTopografica = changes.signaturaTopografica;
+    }
+    if (changes.pasillo !== undefined) {
+      updatePayload.pasillo = changes.pasillo;
+    }
+    if (changes.estante !== undefined) {
+      updatePayload.estante = changes.estante;
+    }
+    if (changes.nivelRepisa !== undefined) {
+      updatePayload.nivelRepisa = changes.nivelRepisa;
+    }
+    if (changes.observacionesCondicion !== undefined) {
+      updatePayload.observacionesCondicion = changes.observacionesCondicion;
+    }
+
     const [updatedCopy] = await this.db
-      .update(bookCopies)
-      .set({
-        ...changes,
-        updatedAt: new Date(),
-      })
-      .where(eq(bookCopies.id, copyId))
+      .update(ejemplares)
+      .set(updatePayload)
+      .where(eq(ejemplares.id, copyId))
       .returning();
 
     return updatedCopy;

@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -7,19 +7,20 @@ import { Pool } from 'pg';
 import { validate } from '../config/env.validation';
 import * as schema from './schema';
 import {
-  bookCopies,
-  books,
+  autores,
+  categorias,
   DEFAULT_BOOK_COVER_PLACEHOLDER,
-  type EstadoDisponibilidadCopia,
-  type EstadoFisicoCopia,
+  ejemplares,
+  libros,
+  librosAutores,
+  type EstadoEjemplar,
   type TipoAdquisicion,
 } from './schema/books.schema';
 
 interface SeedCopyDefinition {
   codigoInterno: string;
   tipoAdquisicion: TipoAdquisicion;
-  estadoFisico: EstadoFisicoCopia;
-  estadoDisponibilidad: EstadoDisponibilidadCopia;
+  estadoDisponibilidad: EstadoEjemplar;
   ubicacionPasillo: string;
   ubicacionEstante: string;
   notasAdministrativas: string | null;
@@ -48,27 +49,24 @@ const SEED_BOOKS: SeedBookDefinition[] = [
     copies: [
       {
         codigoInterno: 'BTK-2026-CC0001',
-        tipoAdquisicion: 'PURCHASE',
-        estadoFisico: 'NEW',
-        estadoDisponibilidad: 'AVAILABLE',
+        tipoAdquisicion: 'COMPRA',
+        estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo A-1',
         ubicacionEstante: 'Estante 2',
         notasAdministrativas: 'Ejemplar principal de consulta y préstamo.',
       },
       {
         codigoInterno: 'BTK-2026-CC0002',
-        tipoAdquisicion: 'PURCHASE',
-        estadoFisico: 'GOOD',
-        estadoDisponibilidad: 'AVAILABLE',
+        tipoAdquisicion: 'COMPRA',
+        estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo A-1',
         ubicacionEstante: 'Estante 2',
         notasAdministrativas: null,
       },
       {
         codigoInterno: 'BTK-2026-CC0003',
-        tipoAdquisicion: 'PURCHASE',
-        estadoFisico: 'GOOD',
-        estadoDisponibilidad: 'LOANED',
+        tipoAdquisicion: 'COMPRA',
+        estadoDisponibilidad: 'PRESTADO',
         ubicacionPasillo: 'Pasillo A-1',
         ubicacionEstante: 'Estante 2',
         notasAdministrativas: 'En préstamo activo para pruebas de inventario.',
@@ -86,18 +84,16 @@ const SEED_BOOKS: SeedBookDefinition[] = [
     copies: [
       {
         codigoInterno: 'BTK-2026-DD0001',
-        tipoAdquisicion: 'PURCHASE',
-        estadoFisico: 'NEW',
-        estadoDisponibilidad: 'AVAILABLE',
+        tipoAdquisicion: 'COMPRA',
+        estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo A-2',
         ubicacionEstante: 'Estante 1',
         notasAdministrativas: null,
       },
       {
         codigoInterno: 'BTK-2026-DD0002',
-        tipoAdquisicion: 'PURCHASE',
-        estadoFisico: 'GOOD',
-        estadoDisponibilidad: 'LOANED',
+        tipoAdquisicion: 'COMPRA',
+        estadoDisponibilidad: 'PRESTADO',
         ubicacionPasillo: 'Pasillo A-2',
         ubicacionEstante: 'Estante 1',
         notasAdministrativas: null,
@@ -115,27 +111,24 @@ const SEED_BOOKS: SeedBookDefinition[] = [
     copies: [
       {
         codigoInterno: 'BTK-2026-CA0001',
-        tipoAdquisicion: 'PURCHASE',
-        estadoFisico: 'GOOD',
-        estadoDisponibilidad: 'AVAILABLE',
+        tipoAdquisicion: 'COMPRA',
+        estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo B-1',
         ubicacionEstante: 'Estante 3',
         notasAdministrativas: null,
       },
       {
         codigoInterno: 'BTK-2026-CA0002',
-        tipoAdquisicion: 'DONATION',
-        estadoFisico: 'FAIR',
-        estadoDisponibilidad: 'AVAILABLE',
+        tipoAdquisicion: 'DONACION',
+        estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo B-1',
         ubicacionEstante: 'Estante 3',
         notasAdministrativas: 'Donado por exalumno, forro protector colocado.',
       },
       {
         codigoInterno: 'BTK-2026-CA0003',
-        tipoAdquisicion: 'DONATION',
-        estadoFisico: 'DAMAGED',
-        estadoDisponibilidad: 'MAINTENANCE',
+        tipoAdquisicion: 'DONACION',
+        estadoDisponibilidad: 'EN_REPARACION',
         ubicacionPasillo: 'Taller de Restauración',
         ubicacionEstante: 'Mesa 1',
         notasAdministrativas: 'En encuadernación por desgaste en el lomo.',
@@ -153,18 +146,16 @@ const SEED_BOOKS: SeedBookDefinition[] = [
     copies: [
       {
         codigoInterno: 'BTK-2026-LS0001',
-        tipoAdquisicion: 'DONATION',
-        estadoFisico: 'GOOD',
-        estadoDisponibilidad: 'AVAILABLE',
+        tipoAdquisicion: 'DONACION',
+        estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo B-2',
         ubicacionEstante: 'Estante 4',
         notasAdministrativas: null,
       },
       {
         codigoInterno: 'BTK-2026-LS0002',
-        tipoAdquisicion: 'DONATION',
-        estadoFisico: 'GOOD',
-        estadoDisponibilidad: 'AVAILABLE',
+        tipoAdquisicion: 'DONACION',
+        estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo B-2',
         ubicacionEstante: 'Estante 4',
         notasAdministrativas: null,
@@ -182,18 +173,16 @@ const SEED_BOOKS: SeedBookDefinition[] = [
     copies: [
       {
         codigoInterno: 'BTK-2026-BH0001',
-        tipoAdquisicion: 'PURCHASE',
-        estadoFisico: 'NEW',
-        estadoDisponibilidad: 'AVAILABLE',
+        tipoAdquisicion: 'COMPRA',
+        estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo C-1',
         ubicacionEstante: 'Estante 1',
         notasAdministrativas: null,
       },
       {
         codigoInterno: 'BTK-2026-BH0002',
-        tipoAdquisicion: 'PURCHASE',
-        estadoFisico: 'GOOD',
-        estadoDisponibilidad: 'AVAILABLE',
+        tipoAdquisicion: 'COMPRA',
+        estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo C-1',
         ubicacionEstante: 'Estante 1',
         notasAdministrativas: null,
@@ -211,9 +200,8 @@ const SEED_BOOKS: SeedBookDefinition[] = [
     copies: [
       {
         codigoInterno: 'BTK-2026-CH0001',
-        tipoAdquisicion: 'DONATION',
-        estadoFisico: 'FAIR',
-        estadoDisponibilidad: 'AVAILABLE',
+        tipoAdquisicion: 'DONACION',
+        estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo H-1',
         ubicacionEstante: 'Estante Especial 1',
         notasAdministrativas:
@@ -221,9 +209,8 @@ const SEED_BOOKS: SeedBookDefinition[] = [
       },
       {
         codigoInterno: 'BTK-2026-CH0002',
-        tipoAdquisicion: 'DONATION',
-        estadoFisico: 'GOOD',
-        estadoDisponibilidad: 'AVAILABLE',
+        tipoAdquisicion: 'DONACION',
+        estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo H-1',
         ubicacionEstante: 'Estante Especial 1',
         notasAdministrativas:
@@ -261,27 +248,44 @@ async function runBooksSeeder(): Promise<void> {
         ? (
             await db
               .select()
-              .from(books)
-              .where(eq(books.isbn, item.isbn))
+              .from(libros)
+              .where(eq(libros.isbn, item.isbn))
               .limit(1)
           )[0]
         : (
             await db
               .select()
-              .from(books)
-              .where(eq(books.titulo, item.titulo))
+              .from(libros)
+              .where(eq(libros.titulo, item.titulo))
               .limit(1)
           )[0];
 
+      let categoriaId: number | null = null;
+      if (item.genero) {
+        let [existingCat] = await db
+          .select()
+          .from(categorias)
+          .where(sql`LOWER(${categorias.nombre}) = LOWER(${item.genero})`)
+          .limit(1);
+
+        if (!existingCat) {
+          const [createdCat] = await db
+            .insert(categorias)
+            .values({ nombre: item.genero })
+            .returning();
+          existingCat = createdCat;
+        }
+        categoriaId = existingCat.id;
+      }
+
       if (!existingBook) {
         const [createdBook] = await db
-          .insert(books)
+          .insert(libros)
           .values({
             isbn: item.isbn,
             titulo: item.titulo,
-            autor: item.autor,
             editorial: item.editorial,
-            genero: item.genero,
+            categoriaId,
             anioPublicacion: item.anioPublicacion,
             portadaUrl: item.portadaUrl,
           })
@@ -297,22 +301,45 @@ async function runBooksSeeder(): Promise<void> {
         );
       }
 
+      let [existingAuthor] = await db
+        .select()
+        .from(autores)
+        .where(sql`LOWER(${autores.nombreCompleto}) = LOWER(${item.autor})`)
+        .limit(1);
+
+      if (!existingAuthor) {
+        const [createdAuthor] = await db
+          .insert(autores)
+          .values({ nombreCompleto: item.autor })
+          .returning();
+        existingAuthor = createdAuthor;
+      }
+
+      await db
+        .insert(librosAutores)
+        .values({
+          libroId: existingBook.id,
+          autorId: existingAuthor.id,
+          esAutorPrincipal: true,
+        })
+        .onConflictDoNothing();
+
       booksInsertedOrFound += 1;
 
       for (const copy of item.copies) {
         const inserted = await db
-          .insert(bookCopies)
+          .insert(ejemplares)
           .values({
-            bookId: existingBook.id,
-            codigoInterno: copy.codigoInterno,
-            tipoAdquisicion: copy.tipoAdquisicion,
-            estadoFisico: copy.estadoFisico,
-            estadoDisponibilidad: copy.estadoDisponibilidad,
-            ubicacionPasillo: copy.ubicacionPasillo,
-            ubicacionEstante: copy.ubicacionEstante,
-            notasAdministrativas: copy.notasAdministrativas,
+            libroId: existingBook.id,
+            codigoInventario: copy.codigoInterno,
+            signaturaTopografica: 'GENERAL',
+            adquisicion: copy.tipoAdquisicion,
+            estado: copy.estadoDisponibilidad,
+            pasillo: copy.ubicacionPasillo,
+            estante: copy.ubicacionEstante,
+            observacionesCondicion: copy.notasAdministrativas,
           })
-          .onConflictDoNothing({ target: bookCopies.codigoInterno })
+          .onConflictDoNothing({ target: ejemplares.codigoInventario })
           .returning();
 
         if (inserted.length > 0) {

@@ -2,13 +2,15 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import {
   DEFAULT_BOOK_COVER_PLACEHOLDER,
-  type BookCopyRecord,
-  type BookRecord,
+  type EjemplarRecord,
 } from '../../database/schema/books.schema';
 import { BooksService } from './books.service';
 import type { CreateBookInventoryDto } from './dto/create-book-inventory.dto';
 import { IsbnMetadataProvider } from './providers/isbn-metadata.provider';
-import { BooksRepository } from './repositories/books.repository';
+import {
+  BooksRepository,
+  type BookSummaryRecord,
+} from './repositories/books.repository';
 
 describe('BooksService', () => {
   let service: BooksService;
@@ -25,29 +27,44 @@ describe('BooksService', () => {
     Pick<IsbnMetadataProvider, 'fetchByIsbn'>
   >;
 
-  const mockBookRecord: BookRecord = {
+  const mockBookRecord: BookSummaryRecord = {
     id: '550e8400-e29b-41d4-a716-446655440000',
     isbn: '9780132350884',
     titulo: 'Clean Code',
+    subtitulo: 'A Handbook of Agile Software Craftsmanship',
     autor: 'Robert C. Martin',
     editorial: 'Prentice Hall',
-    genero: 'Ingeniería de Software',
     anioPublicacion: 2008,
+    edicion: '1ra Edición',
+    idioma: 'Inglés',
+    numeroPaginas: 464,
+    descripcion: 'Manual de código limpio',
     portadaUrl: 'https://covers.openlibrary.org/b/isbn/9780132350884-L.jpg',
+    formato: 'FISICO',
+    urlRecursoDigital: null,
+    categoriaId: 1,
+    categoria: 'Tecnología',
+    extraidoDeApi: true,
+    registradoPorId: null,
     createdAt: new Date('2026-11-03T12:00:00.000Z'),
     updatedAt: new Date('2026-11-03T12:00:00.000Z'),
   };
 
-  const mockCopyRecord: BookCopyRecord = {
+  const mockCopyRecord: EjemplarRecord = {
     id: '660e8400-e29b-41d4-a716-446655440001',
-    bookId: mockBookRecord.id,
-    codigoInterno: 'BTK-2026-AB12CD',
-    tipoAdquisicion: 'PURCHASE',
-    estadoFisico: 'NEW',
-    estadoDisponibilidad: 'AVAILABLE',
-    ubicacionPasillo: 'Pasillo A-2',
-    ubicacionEstante: 'Estante 4',
-    notasAdministrativas: null,
+    libroId: mockBookRecord.id,
+    codigoInventario: 'BTK-2026-AB12CD',
+    signaturaTopografica: 'QA76.73.C153 M37',
+    pasillo: 'Pasillo A-2',
+    estante: 'Estante 4',
+    nivelRepisa: null,
+    adquisicion: 'COMPRA',
+    fechaAdquisicion: '2026-11-03',
+    costoEstimado: null,
+    donadorOProveedor: null,
+    estado: 'DISPONIBLE',
+    observacionesCondicion: null,
+    registradoPorId: null,
     createdAt: new Date('2026-11-03T12:00:00.000Z'),
     updatedAt: new Date('2026-11-03T12:00:00.000Z'),
   };
@@ -91,10 +108,14 @@ describe('BooksService', () => {
         metadata: {
           isbn: '9780132350884',
           titulo: mockBookRecord.titulo,
+          subtitulo: mockBookRecord.subtitulo,
           autor: mockBookRecord.autor,
           editorial: mockBookRecord.editorial,
-          genero: mockBookRecord.genero,
+          categoria: mockBookRecord.categoria,
           anioPublicacion: mockBookRecord.anioPublicacion,
+          idioma: mockBookRecord.idioma,
+          numeroPaginas: mockBookRecord.numeroPaginas,
+          descripcion: mockBookRecord.descripcion,
           portadaUrl: mockBookRecord.portadaUrl,
         },
       });
@@ -107,10 +128,14 @@ describe('BooksService', () => {
         metadata: {
           isbn: '9780132350884',
           titulo: 'Clean Code',
+          subtitulo: null,
           autor: 'Robert C. Martin',
           editorial: 'Prentice Hall',
-          genero: 'Computers',
+          categoria: 'Computers',
           anioPublicacion: 2008,
+          idioma: 'en',
+          numeroPaginas: 464,
+          descripcion: null,
           portadaUrl: 'https://example.com/cover.jpg',
         },
       });
@@ -143,17 +168,18 @@ describe('BooksService', () => {
       const dto: CreateBookInventoryDto = {
         isbn: null,
         titulo: 'Donación Histórica Regional',
+        subtitulo: null,
         autor: 'Archivo Municipal',
         editorial: null,
-        genero: 'Historia',
+        categoria: 'Historia',
         anioPublicacion: 1985,
         portadaUrl: null,
-        tipoAdquisicion: 'DONATION',
-        ubicacionPasillo: 'Pasillo H-1',
-        ubicacionEstante: 'Estante 1',
-        estadoFisico: 'GOOD',
+        signaturaTopografica: 'F1219 .A73 1985',
+        pasillo: 'Pasillo H-1',
+        estante: 'Estante 1',
+        adquisicion: 'DONACION',
         cantidadCopias: 3,
-        notasAdministrativas: 'Donación sin código de barras',
+        observacionesCondicion: 'Donación sin código de barras',
       };
 
       booksRepository.createBookAndCopiesTransaction.mockResolvedValue({
@@ -176,8 +202,8 @@ describe('BooksService', () => {
       const txCallArg =
         booksRepository.createBookAndCopiesTransaction.mock.calls[0]?.[0];
       expect(txCallArg?.book.portadaUrl).toBe(DEFAULT_BOOK_COVER_PLACEHOLDER);
-      expect(txCallArg?.copiesBatch.codigosInternos).toHaveLength(3);
-      for (const code of txCallArg?.copiesBatch.codigosInternos ?? []) {
+      expect(txCallArg?.copiesBatch.codigosInventario).toHaveLength(3);
+      for (const code of txCallArg?.copiesBatch.codigosInventario ?? []) {
         expect(code).toMatch(/^BTK-2026-[A-Z0-9]{6}$/);
       }
     });
@@ -195,7 +221,7 @@ describe('BooksService', () => {
 
       await expect(
         service.updateCopyStatus(mockCopyRecord.id, {
-          estadoDisponibilidad: 'MAINTENANCE',
+          estado: 'EN_REPARACION',
         }),
       ).rejects.toThrow(NotFoundException);
     });

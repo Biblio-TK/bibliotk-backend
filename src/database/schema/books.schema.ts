@@ -1,51 +1,86 @@
 import { relations } from 'drizzle-orm';
 import {
+  boolean,
+  date,
   integer,
+  numeric,
   pgEnum,
   pgTable,
+  primaryKey,
+  serial,
   text,
   timestamp,
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
+import { usuarios } from './usuarios.schema';
 
 export const DEFAULT_BOOK_COVER_PLACEHOLDER =
   '/assets/images/book-placeholder.webp';
 
 export const tipoAdquisicionEnum = pgEnum('tipo_adquisicion', [
-  'PURCHASE',
-  'DONATION',
+  'COMPRA',
+  'DONACION',
+  'OTRO',
 ]);
 
-export const estadoFisicoCopiaEnum = pgEnum('estado_fisico_copia', [
-  'NEW',
-  'GOOD',
-  'FAIR',
-  'DAMAGED',
+export const formatoMaterialEnum = pgEnum('formato_material', [
+  'FISICO',
+  'DIGITAL',
 ]);
 
-export const estadoDisponibilidadCopiaEnum = pgEnum(
-  'estado_disponibilidad_copia',
-  ['AVAILABLE', 'LOANED', 'MAINTENANCE', 'LOST', 'RETIRED'],
-);
+export const estadoEjemplarEnum = pgEnum('estado_ejemplar', [
+  'DISPONIBLE',
+  'PRESTADO',
+  'SOLO_SALA',
+  'EN_REPARACION',
+  'EXTRAVIADO',
+  'BAJA',
+]);
 
 export type TipoAdquisicion = (typeof tipoAdquisicionEnum.enumValues)[number];
-export type EstadoFisicoCopia =
-  (typeof estadoFisicoCopiaEnum.enumValues)[number];
-export type EstadoDisponibilidadCopia =
-  (typeof estadoDisponibilidadCopiaEnum.enumValues)[number];
+export type FormatoMaterial = (typeof formatoMaterialEnum.enumValues)[number];
+export type EstadoEjemplar = (typeof estadoEjemplarEnum.enumValues)[number];
 
-export const books = pgTable('books', {
+export const categorias = pgTable('categorias', {
+  id: serial('id').primaryKey(),
+  nombre: varchar('nombre', { length: 80 }).notNull().unique(),
+  descripcion: text('descripcion'),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export const autores = pgTable('autores', {
+  id: serial('id').primaryKey(),
+  nombreCompleto: varchar('nombre_completo', { length: 150 }).notNull(),
+  biografia: text('biografia'),
+  createdAt: timestamp('created_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export const libros = pgTable('libros', {
   id: uuid('id').defaultRandom().primaryKey(),
   isbn: varchar('isbn', { length: 20 }).unique(),
   titulo: varchar('titulo', { length: 255 }).notNull(),
-  autor: varchar('autor', { length: 255 }).notNull(),
-  editorial: varchar('editorial', { length: 150 }),
-  genero: varchar('genero', { length: 100 }),
+  subtitulo: varchar('subtitulo', { length: 255 }),
+  editorial: varchar('editorial', { length: 120 }),
   anioPublicacion: integer('anio_publicacion'),
-  portadaUrl: text('portada_url')
-    .notNull()
-    .default(DEFAULT_BOOK_COVER_PLACEHOLDER),
+  edicion: varchar('edicion', { length: 50 }),
+  idioma: varchar('idioma', { length: 40 }).default('Español'),
+  numeroPaginas: integer('numero_paginas'),
+  descripcion: text('descripcion'),
+  portadaUrl: text('portada_url'),
+  formato: formatoMaterialEnum('formato').notNull().default('FISICO'),
+  urlRecursoDigital: text('url_recurso_digital'),
+  categoriaId: integer('categoria_id').references(() => categorias.id, {
+    onDelete: 'set null',
+  }),
+  extraidoDeApi: boolean('extraido_de_api').notNull().default(false),
+  registradoPorId: uuid('registrado_por_id').references(() => usuarios.id, {
+    onDelete: 'set null',
+  }),
   createdAt: timestamp('created_at', { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -54,24 +89,48 @@ export const books = pgTable('books', {
     .defaultNow(),
 });
 
-export const bookCopies = pgTable('book_copies', {
+export const librosAutores = pgTable(
+  'libros_autores',
+  {
+    libroId: uuid('libro_id')
+      .notNull()
+      .references(() => libros.id, { onDelete: 'cascade' }),
+    autorId: integer('autor_id')
+      .notNull()
+      .references(() => autores.id, { onDelete: 'cascade' }),
+    esAutorPrincipal: boolean('es_autor_principal').notNull().default(true),
+  },
+  (table) => [
+    primaryKey({
+      name: 'pk_libros_autores',
+      columns: [table.libroId, table.autorId],
+    }),
+  ],
+);
+
+export const ejemplares = pgTable('ejemplares', {
   id: uuid('id').defaultRandom().primaryKey(),
-  bookId: uuid('book_id')
+  libroId: uuid('libro_id')
     .notNull()
-    .references(() => books.id, { onDelete: 'cascade' }),
-  codigoInterno: varchar('codigo_interno', { length: 30 }).notNull().unique(),
-  tipoAdquisicion: tipoAdquisicionEnum('tipo_adquisicion')
+    .references(() => libros.id, { onDelete: 'cascade' }),
+  codigoInventario: varchar('codigo_inventario', { length: 60 })
     .notNull()
-    .default('PURCHASE'),
-  estadoFisico: estadoFisicoCopiaEnum('estado_fisico')
-    .notNull()
-    .default('GOOD'),
-  estadoDisponibilidad: estadoDisponibilidadCopiaEnum('estado_disponibilidad')
-    .notNull()
-    .default('AVAILABLE'),
-  ubicacionPasillo: varchar('ubicacion_pasillo', { length: 50 }).notNull(),
-  ubicacionEstante: varchar('ubicacion_estante', { length: 50 }).notNull(),
-  notasAdministrativas: text('notas_administrativas'),
+    .unique(),
+  signaturaTopografica: varchar('signatura_topografica', {
+    length: 60,
+  }).notNull(),
+  pasillo: varchar('pasillo', { length: 30 }).notNull(),
+  estante: varchar('estante', { length: 30 }).notNull(),
+  nivelRepisa: varchar('nivel_repisa', { length: 30 }),
+  adquisicion: tipoAdquisicionEnum('adquisicion').notNull().default('COMPRA'),
+  fechaAdquisicion: date('fecha_adquisicion').notNull().defaultNow(),
+  costoEstimado: numeric('costo_estimado', { precision: 10, scale: 2 }),
+  donadorOProveedor: varchar('donador_o_proveedor', { length: 150 }),
+  estado: estadoEjemplarEnum('estado').notNull().default('DISPONIBLE'),
+  observacionesCondicion: text('observaciones_condicion'),
+  registradoPorId: uuid('registrado_por_id').references(() => usuarios.id, {
+    onDelete: 'set null',
+  }),
   createdAt: timestamp('created_at', { withTimezone: true })
     .notNull()
     .defaultNow(),
@@ -80,18 +139,48 @@ export const bookCopies = pgTable('book_copies', {
     .defaultNow(),
 });
 
-export const booksRelations = relations(books, ({ many }) => ({
-  copies: many(bookCopies),
+export const categoriasRelations = relations(categorias, ({ many }) => ({
+  libros: many(libros),
 }));
 
-export const bookCopiesRelations = relations(bookCopies, ({ one }) => ({
-  book: one(books, {
-    fields: [bookCopies.bookId],
-    references: [books.id],
+export const autoresRelations = relations(autores, ({ many }) => ({
+  librosAutores: many(librosAutores),
+}));
+
+export const librosRelations = relations(libros, ({ one, many }) => ({
+  categoria: one(categorias, {
+    fields: [libros.categoriaId],
+    references: [categorias.id],
+  }),
+  librosAutores: many(librosAutores),
+  ejemplares: many(ejemplares),
+}));
+
+export const librosAutoresRelations = relations(librosAutores, ({ one }) => ({
+  libro: one(libros, {
+    fields: [librosAutores.libroId],
+    references: [libros.id],
+  }),
+  autor: one(autores, {
+    fields: [librosAutores.autorId],
+    references: [autores.id],
   }),
 }));
 
-export type BookRecord = typeof books.$inferSelect;
-export type NewBookRecord = typeof books.$inferInsert;
-export type BookCopyRecord = typeof bookCopies.$inferSelect;
-export type NewBookCopyRecord = typeof bookCopies.$inferInsert;
+export const ejemplaresRelations = relations(ejemplares, ({ one }) => ({
+  libro: one(libros, {
+    fields: [ejemplares.libroId],
+    references: [libros.id],
+  }),
+}));
+
+export type CategoriaRecord = typeof categorias.$inferSelect;
+export type NuevaCategoriaRecord = typeof categorias.$inferInsert;
+export type AutorRecord = typeof autores.$inferSelect;
+export type NuevoAutorRecord = typeof autores.$inferInsert;
+export type LibroRecord = typeof libros.$inferSelect;
+export type NuevoLibroRecord = typeof libros.$inferInsert;
+export type LibroAutorRecord = typeof librosAutores.$inferSelect;
+export type NuevoLibroAutorRecord = typeof librosAutores.$inferInsert;
+export type EjemplarRecord = typeof ejemplares.$inferSelect;
+export type NuevoEjemplarRecord = typeof ejemplares.$inferInsert;

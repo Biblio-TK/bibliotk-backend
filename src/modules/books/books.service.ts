@@ -8,7 +8,7 @@ import {
 import { randomBytes } from 'node:crypto';
 import {
   DEFAULT_BOOK_COVER_PLACEHOLDER,
-  type BookCopyRecord,
+  type EjemplarRecord,
 } from '../../database/schema/books.schema';
 import type { CreateBookInventoryDto } from './dto/create-book-inventory.dto';
 import type { InventoryQueryDto } from './dto/inventory-query.dto';
@@ -58,10 +58,14 @@ export class BooksService {
         metadata: {
           isbn: localBook.isbn ?? isbn,
           titulo: localBook.titulo,
+          subtitulo: localBook.subtitulo,
           autor: localBook.autor,
           editorial: localBook.editorial,
-          genero: localBook.genero,
+          categoria: localBook.categoria,
           anioPublicacion: localBook.anioPublicacion,
+          idioma: localBook.idioma,
+          numeroPaginas: localBook.numeroPaginas,
+          descripcion: localBook.descripcion,
           portadaUrl: localBook.portadaUrl,
         },
       };
@@ -96,7 +100,7 @@ export class BooksService {
         ? dto.portadaUrl.trim()
         : DEFAULT_BOOK_COVER_PLACEHOLDER;
 
-    const codigosInternos = this.generateUniqueInternalCodes(
+    const codigosInventario = this.generateUniqueInternalCodes(
       dto.cantidadCopias,
     );
 
@@ -105,19 +109,30 @@ export class BooksService {
         book: {
           isbn: normalizedIsbn,
           titulo: dto.titulo.trim(),
+          subtitulo: dto.subtitulo?.trim() ?? null,
           autor: dto.autor.trim(),
           editorial: dto.editorial?.trim() ?? null,
-          genero: dto.genero?.trim() ?? null,
+          categoria: dto.categoria?.trim() ?? null,
           anioPublicacion: dto.anioPublicacion ?? null,
+          edicion: dto.edicion?.trim() ?? null,
+          idioma: dto.idioma?.trim() ?? 'Español',
+          numeroPaginas: dto.numeroPaginas ?? null,
+          descripcion: dto.descripcion?.trim() ?? null,
           portadaUrl: resolvedPortadaUrl,
+          formato: dto.formato ?? 'FISICO',
+          urlRecursoDigital: dto.urlRecursoDigital?.trim() ?? null,
+          extraidoDeApi: dto.extraidoDeApi ?? false,
         },
         copiesBatch: {
-          codigosInternos,
-          tipoAdquisicion: dto.tipoAdquisicion,
-          ubicacionPasillo: dto.ubicacionPasillo.trim(),
-          ubicacionEstante: dto.ubicacionEstante.trim(),
-          estadoFisico: dto.estadoFisico,
-          notasAdministrativas: dto.notasAdministrativas?.trim() ?? null,
+          codigosInventario,
+          signaturaTopografica: dto.signaturaTopografica.trim(),
+          pasillo: dto.pasillo.trim(),
+          estante: dto.estante.trim(),
+          nivelRepisa: dto.nivelRepisa?.trim() ?? null,
+          adquisicion: dto.adquisicion,
+          costoEstimado: dto.costoEstimado ?? null,
+          donadorOProveedor: dto.donadorOProveedor?.trim() ?? null,
+          observacionesCondicion: dto.observacionesCondicion?.trim() ?? null,
         },
       });
     } catch (error: unknown) {
@@ -162,23 +177,26 @@ export class BooksService {
   async updateCopyStatus(
     copyId: string,
     dto: UpdateCopyStatusDto,
-  ): Promise<BookCopyRecord> {
+  ): Promise<EjemplarRecord> {
     const changes: UpdateCopyStatusChanges = {};
 
-    if (dto.estadoFisico !== undefined) {
-      changes.estadoFisico = dto.estadoFisico;
+    if (dto.estado !== undefined) {
+      changes.estado = dto.estado;
     }
-    if (dto.estadoDisponibilidad !== undefined) {
-      changes.estadoDisponibilidad = dto.estadoDisponibilidad;
+    if (dto.signaturaTopografica !== undefined) {
+      changes.signaturaTopografica = dto.signaturaTopografica;
     }
-    if (dto.ubicacionPasillo !== undefined) {
-      changes.ubicacionPasillo = dto.ubicacionPasillo;
+    if (dto.pasillo !== undefined) {
+      changes.pasillo = dto.pasillo;
     }
-    if (dto.ubicacionEstante !== undefined) {
-      changes.ubicacionEstante = dto.ubicacionEstante;
+    if (dto.estante !== undefined) {
+      changes.estante = dto.estante;
     }
-    if (dto.notasAdministrativas !== undefined) {
-      changes.notasAdministrativas = dto.notasAdministrativas;
+    if (dto.nivelRepisa !== undefined) {
+      changes.nivelRepisa = dto.nivelRepisa;
+    }
+    if (dto.observacionesCondicion !== undefined) {
+      changes.observacionesCondicion = dto.observacionesCondicion;
     }
 
     if (Object.keys(changes).length === 0) {

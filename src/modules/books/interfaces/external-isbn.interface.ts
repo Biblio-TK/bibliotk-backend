@@ -4,10 +4,14 @@ export type IsbnMetadataSource =
 export interface NormalizedBookMetadata {
   isbn: string;
   titulo: string;
+  subtitulo: string | null;
   autor: string;
   editorial: string | null;
-  genero: string | null;
+  categoria: string | null;
   anioPublicacion: number | null;
+  idioma: string | null;
+  numeroPaginas: number | null;
+  descripcion: string | null;
   portadaUrl: string | null;
 }
 
@@ -40,6 +44,9 @@ export interface GoogleBooksVolumeInfo {
   authors?: string[];
   publisher?: string;
   publishedDate?: string;
+  description?: string;
+  pageCount?: number;
+  language?: string;
   categories?: string[];
   imageLinks?: GoogleBooksImageLinks;
   industryIdentifiers?: GoogleBooksIndustryIdentifier[];
@@ -77,6 +84,8 @@ export interface OpenLibraryBookData {
   authors?: OpenLibraryNamedEntity[];
   publishers?: OpenLibraryPublisherEntity[];
   publish_date?: string;
+  number_of_pages?: number;
+  notes?: string;
   subjects?: OpenLibraryNamedEntity[];
   cover?: OpenLibraryCover;
 }

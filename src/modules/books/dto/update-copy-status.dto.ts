@@ -8,15 +8,13 @@ import {
   MaxLength,
 } from 'class-validator';
 import {
-  estadoDisponibilidadCopiaEnum,
-  estadoFisicoCopiaEnum,
-  type EstadoDisponibilidadCopia,
-  type EstadoFisicoCopia,
+  estadoEjemplarEnum,
+  type EstadoEjemplar,
 } from '../../../database/schema/books.schema';
 
 export class CopyIdParamDto {
   /**
-   * Identificador único UUID del ejemplar físico (`book_copies.id`).
+   * Identificador único UUID del ejemplar físico (`ejemplares.id`).
    * @example '550e8400-e29b-41d4-a716-446655440000'
    */
   @IsUUID('4', {
@@ -27,28 +25,33 @@ export class CopyIdParamDto {
 
 export class UpdateCopyStatusDto {
   /**
-   * Nuevo estado físico del ejemplar ('NEW', 'GOOD', 'FAIR', 'DAMAGED').
-   * @example 'FAIR'
+   * Disponibilidad actual de la copia (`ejemplares.estado`: 'DISPONIBLE', 'PRESTADO', 'SOLO_SALA', 'EN_REPARACION', 'EXTRAVIADO', 'BAJA').
+   * @example 'EN_REPARACION'
    */
   @IsOptional()
-  @IsIn(estadoFisicoCopiaEnum.enumValues, {
-    message: 'El estado físico debe ser NEW, GOOD, FAIR o DAMAGED.',
-  })
-  estadoFisico?: EstadoFisicoCopia;
-
-  /**
-   * Nuevo estado de disponibilidad operativa del ejemplar ('AVAILABLE', 'LOANED', 'MAINTENANCE', 'LOST', 'RETIRED').
-   * @example 'MAINTENANCE'
-   */
-  @IsOptional()
-  @IsIn(estadoDisponibilidadCopiaEnum.enumValues, {
+  @IsIn(estadoEjemplarEnum.enumValues, {
     message:
-      'El estado de disponibilidad debe ser AVAILABLE, LOANED, MAINTENANCE, LOST o RETIRED.',
+      'El estado del ejemplar debe ser DISPONIBLE, PRESTADO, SOLO_SALA, EN_REPARACION, EXTRAVIADO o BAJA.',
   })
-  estadoDisponibilidad?: EstadoDisponibilidadCopia;
+  estado?: EstadoEjemplar;
 
   /**
-   * Nueva ubicación de pasillo en caso de reubicación física del ejemplar.
+   * Código de clasificación bibliotecaria actualizado (`ejemplares.signatura_topografica`).
+   * @example 'QA76.73.C153 M37'
+   */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString()
+  @IsNotEmpty({
+    message: 'La signatura topográfica no puede ser una cadena vacía.',
+  })
+  @MaxLength(60)
+  signaturaTopografica?: string;
+
+  /**
+   * Pasillo físico actualizado donde se ubica el ejemplar (`ejemplares.pasillo`).
    * @example 'Pasillo B-1'
    */
   @IsOptional()
@@ -57,12 +60,12 @@ export class UpdateCopyStatusDto {
   )
   @IsString()
   @IsNotEmpty({ message: 'El pasillo no puede ser una cadena vacía.' })
-  @MaxLength(50)
-  ubicacionPasillo?: string;
+  @MaxLength(30)
+  pasillo?: string;
 
   /**
-   * Nueva ubicación de estante en caso de reubicación física del ejemplar.
-   * @example 'Estante 2, Nivel C'
+   * Anaquel o mueble específico actualizado dentro del pasillo (`ejemplares.estante`).
+   * @example 'Estante 2'
    */
   @IsOptional()
   @Transform(({ value }: { value: unknown }) =>
@@ -70,11 +73,27 @@ export class UpdateCopyStatusDto {
   )
   @IsString()
   @IsNotEmpty({ message: 'El estante no puede ser una cadena vacía.' })
-  @MaxLength(50)
-  ubicacionEstante?: string;
+  @MaxLength(30)
+  estante?: string;
 
   /**
-   * Notas administrativas actualizadas sobre mantenimiento, deterioro o baja del ejemplar.
+   * Nivel o fila de la repisa actualizado (`ejemplares.nivel_repisa`).
+   * @example 'Nivel C'
+   */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => {
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? trimmed : null;
+    }
+    return value;
+  })
+  @IsString()
+  @MaxLength(30)
+  nivelRepisa?: string | null;
+
+  /**
+   * Notas actualizadas sobre el estado físico de la pasta, hojas o lomo (`ejemplares.observaciones_condicion`).
    * @example 'Enviado a encuadernación por desprendimiento parcial de lomo.'
    */
   @IsOptional()
@@ -87,5 +106,5 @@ export class UpdateCopyStatusDto {
   })
   @IsString()
   @MaxLength(1000)
-  notasAdministrativas?: string | null;
+  observacionesCondicion?: string | null;
 }
