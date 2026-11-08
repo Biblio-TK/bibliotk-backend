@@ -1,11 +1,10 @@
 import {
-  estadoDisponibilidadCopiaEnum,
-  estadoFisicoCopiaEnum,
+  estadoEjemplarEnum,
+  formatoMaterialEnum,
   tipoAdquisicionEnum,
-  type BookCopyRecord,
-  type BookRecord,
-  type EstadoDisponibilidadCopia,
-  type EstadoFisicoCopia,
+  type EjemplarRecord,
+  type EstadoEjemplar,
+  type FormatoMaterial,
   type TipoAdquisicion,
 } from '../../../database/schema/books.schema';
 import type {
@@ -14,6 +13,7 @@ import type {
   NormalizedBookMetadata,
 } from '../interfaces/external-isbn.interface';
 import type {
+  BookSummaryRecord,
   CreatedBookBatchResult,
   InventoryBookItem,
 } from '../repositories/books.repository';
@@ -26,37 +26,61 @@ export class BookMetadataDto implements NormalizedBookMetadata {
   isbn!: string;
 
   /**
-   * Título completo del libro.
-   * @example 'Clean Code: A Handbook of Agile Software Craftsmanship'
+   * Título principal del libro (`libros.titulo`).
+   * @example 'Clean Code'
    */
   titulo!: string;
 
   /**
-   * Autor o autores principales.
+   * Subtítulo complementario del libro (`libros.subtitulo`).
+   * @example 'A Handbook of Agile Software Craftsmanship'
+   */
+  subtitulo!: string | null;
+
+  /**
+   * Autor o autores principales (`autores.nombre_completo`).
    * @example 'Robert C. Martin'
    */
   autor!: string;
 
   /**
-   * Editorial de la edición.
+   * Editorial de la edición (`libros.editorial`).
    * @example 'Prentice Hall'
    */
   editorial!: string | null;
 
   /**
-   * Género o categoría bibliográfica.
-   * @example 'Ingeniería de Software'
+   * Categoría temática (`categorias.nombre`).
+   * @example 'Tecnología'
    */
-  genero!: string | null;
+  categoria!: string | null;
 
   /**
-   * Año de publicación (4 dígitos).
+   * Año de publicación (`libros.anio_publicacion`).
    * @example 2008
    */
   anioPublicacion!: number | null;
 
   /**
-   * URL de la imagen de portada del libro.
+   * Idioma principal del libro (`libros.idioma`).
+   * @example 'Español'
+   */
+  idioma!: string | null;
+
+  /**
+   * Cantidad total de páginas (`libros.numero_paginas`).
+   * @example 464
+   */
+  numeroPaginas!: number | null;
+
+  /**
+   * Sinopsis o descripción del libro (`libros.descripcion`).
+   * @example 'Manual de desarrollo ágil y código limpio.'
+   */
+  descripcion!: string | null;
+
+  /**
+   * URL de la imagen de portada del libro (`libros.portada_url`).
    * @example 'https://covers.openlibrary.org/b/isbn/9780132350884-L.jpg'
    */
   portadaUrl!: string | null;
@@ -93,67 +117,127 @@ export class IsbnLookupResponseDto implements IsbnLookupResult {
   metadata!: BookMetadataDto | null;
 }
 
-export class BookDto implements BookRecord {
+export class BookDto implements BookSummaryRecord {
   /**
-   * Identificador único UUID del título bibliográfico.
+   * Identificador único UUID de la obra bibliográfica (`libros.id`).
    * @example '550e8400-e29b-41d4-a716-446655440000'
    */
   id!: string;
 
   /**
-   * Código ISBN-10 o ISBN-13 del libro (null en libros sin código de barras).
+   * Código ISBN-10 o ISBN-13 del libro (`libros.isbn`).
    * @example '9780132350884'
    */
   isbn!: string | null;
 
   /**
-   * Título completo de la obra.
-   * @example 'Clean Code: A Handbook of Agile Software Craftsmanship'
+   * Título principal de la obra (`libros.titulo`).
+   * @example 'Clean Code'
    */
   titulo!: string;
 
   /**
-   * Autor o autores principales.
+   * Subtítulo complementario del libro (`libros.subtitulo`).
+   * @example 'A Handbook of Agile Software Craftsmanship'
+   */
+  subtitulo!: string | null;
+
+  /**
+   * Autor o autores asociados (`autores.nombre_completo`).
    * @example 'Robert C. Martin'
    */
   autor!: string;
 
   /**
-   * Casa editorial.
+   * Casa editorial (`libros.editorial`).
    * @example 'Prentice Hall'
    */
   editorial!: string | null;
 
   /**
-   * Género o categoría bibliográfica.
-   * @example 'Ingeniería de Software'
-   */
-  genero!: string | null;
-
-  /**
-   * Año de publicación.
+   * Año de publicación (`libros.anio_publicacion`).
    * @example 2008
    */
   anioPublicacion!: number | null;
 
   /**
-   * URL o ruta de la portada (incluye placeholder por defecto cuando no tiene portada externa).
+   * Número o nombre de la edición (`libros.edicion`).
+   * @example '1ra Edición'
+   */
+  edicion!: string | null;
+
+  /**
+   * Idioma principal del material (`libros.idioma`).
+   * @example 'Español'
+   */
+  idioma!: string | null;
+
+  /**
+   * Cantidad total de páginas (`libros.numero_paginas`).
+   * @example 464
+   */
+  numeroPaginas!: number | null;
+
+  /**
+   * Sinopsis o resumen del contenido (`libros.descripcion`).
+   * @example 'Manual de buenas prácticas de desarrollo ágil.'
+   */
+  descripcion!: string | null;
+
+  /**
+   * Enlace a la imagen de portada (`libros.portada_url`).
    * @example '/assets/images/book-placeholder.webp'
    */
   portadaUrl!: string;
 
   /**
-   * Fecha de registro inicial en el catálogo.
+   * Tipo de material (`libros.formato`: 'FISICO' o 'DIGITAL').
+   * @example 'FISICO'
+   */
+  formato: FormatoMaterial = formatoMaterialEnum.enumValues[0];
+
+  /**
+   * Enlace de acceso o descarga para recursos digitales (`libros.url_recurso_digital`).
+   * @example null
+   */
+  urlRecursoDigital!: string | null;
+
+  /**
+   * ID de la categoría temática asignada (`libros.categoria_id`).
+   * @example 1
+   */
+  categoriaId!: number | null;
+
+  /**
+   * Nombre de la categoría temática asignada (`categorias.nombre`).
+   * @example 'Tecnología'
+   */
+  categoria!: string | null;
+
+  /**
+   * Indica si los metadatos provinieron de la API externa (`libros.extraido_de_api`).
+   * @example true
+   */
+  extraidoDeApi!: boolean;
+
+  /**
+   * UUID del bibliotecario o administrador que dio de alta la ficha (`libros.registrado_por_id`).
+   * @example null
+   */
+  registradoPorId!: string | null;
+
+  /**
+   * Fecha de registro inicial del libro (`libros.created_at`).
    */
   createdAt!: Date;
 
   /**
-   * Fecha de última actualización del registro.
+   * Fecha de última modificación de la ficha (`libros.updated_at`).
    */
   updatedAt!: Date;
 }
 
-export class BookCopyDto implements BookCopyRecord {
+export class BookCopyDto implements EjemplarRecord {
   /**
    * Identificador único UUID del ejemplar físico.
    * @example '660e8400-e29b-41d4-a716-446655440001'
@@ -161,53 +245,82 @@ export class BookCopyDto implements BookCopyRecord {
   id!: string;
 
   /**
-   * UUID del libro al que pertenece el ejemplar.
+   * UUID del libro al que pertenece el ejemplar (`ejemplares.libro_id`).
    * @example '550e8400-e29b-41d4-a716-446655440000'
    */
-  bookId!: string;
+  libroId!: string;
 
   /**
-   * Código interno único de inventario generado automáticamente para etiqueta física.
+   * Código de inventario único generado automáticamente para etiqueta física (`ejemplares.codigo_inventario`).
    * @example 'BTK-2026-AB12CD'
    */
-  codigoInterno!: string;
+  codigoInventario!: string;
 
   /**
-   * Modalidad de adquisición ('PURCHASE' o 'DONATION').
-   * @example 'PURCHASE'
+   * Signatura topográfica de clasificación bibliotecaria (`ejemplares.signatura_topografica`).
+   * @example 'QA76.73.C153 M37'
    */
-  tipoAdquisicion: TipoAdquisicion = tipoAdquisicionEnum.enumValues[0];
+  signaturaTopografica!: string;
 
   /**
-   * Estado físico del ejemplar ('NEW', 'GOOD', 'FAIR', 'DAMAGED').
-   * @example 'NEW'
-   */
-  estadoFisico: EstadoFisicoCopia = estadoFisicoCopiaEnum.enumValues[0];
-
-  /**
-   * Estado de disponibilidad ('AVAILABLE', 'LOANED', 'MAINTENANCE', 'LOST', 'RETIRED').
-   * @example 'AVAILABLE'
-   */
-  estadoDisponibilidad: EstadoDisponibilidadCopia =
-    estadoDisponibilidadCopiaEnum.enumValues[0];
-
-  /**
-   * Pasillo físico asignado en la biblioteca.
+   * Pasillo físico asignado en la biblioteca (`ejemplares.pasillo`).
    * @example 'Pasillo A-2'
    */
-  ubicacionPasillo!: string;
+  pasillo!: string;
 
   /**
-   * Estante o repisa asignada en la biblioteca.
-   * @example 'Estante 4, Nivel B'
+   * Estante o mueble asignado en la biblioteca (`ejemplares.estante`).
+   * @example 'Estante 4'
    */
-  ubicacionEstante!: string;
+  estante!: string;
 
   /**
-   * Observaciones administrativas del ejemplar.
+   * Nivel o fila de la repisa (`ejemplares.nivel_repisa`).
+   * @example 'Nivel B'
+   */
+  nivelRepisa!: string | null;
+
+  /**
+   * Modalidad de adquisición ('COMPRA', 'DONACION' u 'OTRO').
+   * @example 'COMPRA'
+   */
+  adquisicion: TipoAdquisicion = tipoAdquisicionEnum.enumValues[0];
+
+  /**
+   * Fecha de adquisición del ejemplar (`ejemplares.fecha_adquisicion`).
+   * @example '2026-11-04'
+   */
+  fechaAdquisicion!: string;
+
+  /**
+   * Costo estimado o avalúo del ejemplar (`ejemplares.costo_estimado`).
+   * @example '450.00'
+   */
+  costoEstimado!: string | null;
+
+  /**
+   * Donador o proveedor del ejemplar (`ejemplares.donador_o_proveedor`).
+   * @example 'Prentice Hall'
+   */
+  donadorOProveedor!: string | null;
+
+  /**
+   * Estado de disponibilidad ('DISPONIBLE', 'PRESTADO', 'SOLO_SALA', 'EN_REPARACION', 'EXTRAVIADO', 'BAJA').
+   * @example 'DISPONIBLE'
+   */
+  estado: EstadoEjemplar = estadoEjemplarEnum.enumValues[0];
+
+  /**
+   * Observaciones sobre la condición física del ejemplar (`ejemplares.observaciones_condicion`).
    * @example 'Adquisición anual 2026'
    */
-  notasAdministrativas!: string | null;
+  observacionesCondicion!: string | null;
+
+  /**
+   * UUID del personal que inventarió el ejemplar (`ejemplares.registrado_por_id`).
+   * @example null
+   */
+  registradoPorId!: string | null;
 
   /**
    * Fecha de alta del ejemplar físico.
@@ -222,17 +335,17 @@ export class BookCopyDto implements BookCopyRecord {
 
 export class CreatedBookBatchResponseDto implements CreatedBookBatchResult {
   /**
-   * Datos del título bibliográfico creado o reutilizado.
+   * Datos de la ficha bibliográfica creada o reutilizada (`libros`).
    */
   book!: BookDto;
 
   /**
-   * Lista de ejemplares físicos creados en la transacción con sus códigos internos.
+   * Lista de ejemplares físicos creados en la transacción con sus códigos de inventario (`ejemplares`).
    */
   copies!: BookCopyDto[];
 
   /**
-   * Indica si se reutilizó un registro existente en `books` con el mismo ISBN (true) o si se creó un nuevo título (false).
+   * Indica si se reutilizó un registro existente en `libros` con el mismo ISBN (true) o si se creó un nuevo título (false).
    * @example false
    */
   reusedExistingBook!: boolean;
@@ -246,19 +359,19 @@ export class InventoryBookItemDto extends BookDto implements InventoryBookItem {
   totalCopies!: number;
 
   /**
-   * Cantidad de copias físicas disponibles actualmente para préstamo ('AVAILABLE').
+   * Cantidad de copias físicas disponibles actualmente para préstamo ('DISPONIBLE').
    * @example 3
    */
   availableCopies!: number;
 
   /**
-   * Cantidad de copias físicas actualmente en préstamo activo ('LOANED').
+   * Cantidad de copias físicas actualmente en préstamo activo ('PRESTADO').
    * @example 2
    */
   loanedCopies!: number;
 
   /**
-   * Cantidad de copias en mantenimiento, extraviadas o dadas de baja ('MAINTENANCE', 'LOST', 'RETIRED').
+   * Cantidad de copias en consulta de sala, reparación, extraviadas o dadas de baja ('SOLO_SALA', 'EN_REPARACION', 'EXTRAVIADO', 'BAJA').
    * @example 0
    */
   unavailableCopies!: number;

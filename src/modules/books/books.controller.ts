@@ -33,20 +33,21 @@ import {
   UpdateCopyStatusDto,
 } from './dto/update-copy-status.dto';
 
-@ApiTags('Books')
-@Controller('books')
+@ApiTags('Libros')
+@Controller('libros')
 export class BooksController {
   constructor(private readonly booksService: BooksService) {}
 
   /**
-   * Consulta metadatos bibliográficos por código ISBN-10 o ISBN-13 (RF-04, RF-05).
-   * Busca primero en el catálogo local y, si no existe, consulta Google Books API y OpenLibrary API con fallback automático.
+   * Consulta metadatos bibliográficos por código ISBN-10 o ISBN-13.
    */
   @Get('isbn/:isbn')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     operationId: 'lookupBookByIsbn',
-    summary: 'Autocompletar metadatos de un libro mediante su código ISBN',
+    summary: 'Autocompletar metadatos por ISBN',
+    description:
+      'Consulta los metadatos bibliográficos de un libro por su código ISBN-10 o ISBN-13 en el catálogo local, Google Books API y OpenLibrary API.',
   })
   @ApiOkResponse({
     description:
@@ -63,18 +64,19 @@ export class BooksController {
   }
 
   /**
-   * Registra un lote de ejemplares físicos en el inventario mediante captura híbrida (ISBN) o 100% manual sin código de barras (RF-06, RF-07).
+   * Registra un libro y su lote de ejemplares físicos en el inventario.
    */
-  @Post('inventory')
+  @Post('inventario')
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     operationId: 'createBookInventoryBatch',
-    summary:
-      'Dar de alta un libro y su lote de copias físicas en transacción ACID',
+    summary: 'Registrar libro y lote de ejemplares',
+    description:
+      'Registra una ficha bibliográfica y su lote de ejemplares físicos en el inventario mediante una transacción ACID.',
   })
   @ApiCreatedResponse({
     description:
-      'Libro y lote de copias físicas registrados exitosamente con sus códigos internos generados.',
+      'Libro y lote de ejemplares físicos registrados exitosamente con sus códigos de inventario.',
     type: CreatedBookBatchResponseDto,
   })
   @ApiBadRequestResponse({
@@ -82,7 +84,7 @@ export class BooksController {
   })
   @ApiConflictResponse({
     description:
-      'Conflicto de unicidad en el código ISBN o en los códigos internos generados.',
+      'Conflicto de unicidad en el código ISBN o en los códigos de inventario generados.',
   })
   async createInventoryBatch(
     @Body() createDto: CreateBookInventoryDto,
@@ -91,14 +93,15 @@ export class BooksController {
   }
 
   /**
-   * Obtiene el listado paginado del inventario general de libros junto con el conteo de copias totales, disponibles y prestadas.
+   * Obtiene el listado paginado del inventario general de libros.
    */
-  @Get('inventory')
+  @Get('inventario')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     operationId: 'getBooksInventory',
-    summary:
-      'Consultar inventario general paginado con conteo de copias totales, disponibles y prestadas',
+    summary: 'Listar inventario de libros',
+    description:
+      'Obtiene el listado paginado del inventario general con conteo de ejemplares totales, disponibles, prestados y no disponibles.',
   })
   @ApiOkResponse({
     description: 'Listado paginado del inventario bibliográfico.',
@@ -111,14 +114,15 @@ export class BooksController {
   }
 
   /**
-   * Actualiza el estado físico, disponibilidad operativa o ubicación de un ejemplar específico del inventario.
+   * Actualiza el estado, ubicación o condición física de un ejemplar específico.
    */
-  @Patch('copies/:id/status')
+  @Patch('ejemplares/:id/estado')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     operationId: 'updateBookCopyStatus',
-    summary:
-      'Actualizar el estado físico o disponibilidad de una copia específica',
+    summary: 'Actualizar estado o ubicación de ejemplar',
+    description:
+      'Actualiza el estado de disponibilidad, ubicación topográfica o condición física de un ejemplar específico.',
   })
   @ApiOkResponse({
     description: 'Ejemplar físico actualizado correctamente.',

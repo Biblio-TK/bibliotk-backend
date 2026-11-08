@@ -1,5 +1,5 @@
 import { Test, type TestingModule } from '@nestjs/testing';
-import type { BookCopyRecord } from '../../database/schema/books.schema';
+import type { EjemplarRecord } from '../../database/schema/books.schema';
 import { BooksController } from './books.controller';
 import { BooksService } from './books.service';
 import type { IsbnLookupResult } from './interfaces/external-isbn.interface';
@@ -49,16 +49,21 @@ describe('BooksController', () => {
   });
 
   it('debe delegar updateCopyStatus() en BooksService', async () => {
-    const mockCopy: BookCopyRecord = {
+    const mockCopy: EjemplarRecord = {
       id: '660e8400-e29b-41d4-a716-446655440001',
-      bookId: '550e8400-e29b-41d4-a716-446655440000',
-      codigoInterno: 'BTK-2026-AB12CD',
-      tipoAdquisicion: 'PURCHASE',
-      estadoFisico: 'FAIR',
-      estadoDisponibilidad: 'MAINTENANCE',
-      ubicacionPasillo: 'Pasillo A-2',
-      ubicacionEstante: 'Estante 4',
-      notasAdministrativas: 'Revisión de lomo',
+      libroId: '550e8400-e29b-41d4-a716-446655440000',
+      codigoInventario: 'BTK-2026-AB12CD',
+      signaturaTopografica: 'QA76.73.C153 M37',
+      pasillo: 'Pasillo A-2',
+      estante: 'Estante 4',
+      nivelRepisa: null,
+      adquisicion: 'COMPRA',
+      fechaAdquisicion: '2026-11-03',
+      costoEstimado: null,
+      donadorOProveedor: null,
+      estado: 'EN_REPARACION',
+      observacionesCondicion: 'Revisión de lomo',
+      registradoPorId: null,
       createdAt: new Date('2026-11-03T12:00:00.000Z'),
       updatedAt: new Date('2026-11-03T12:00:00.000Z'),
     };
@@ -66,13 +71,12 @@ describe('BooksController', () => {
 
     const result = await controller.updateCopyStatus(
       { id: mockCopy.id },
-      { estadoDisponibilidad: 'MAINTENANCE', estadoFisico: 'FAIR' },
+      { estado: 'EN_REPARACION' },
     );
 
     expect(result).toEqual(mockCopy);
     expect(booksService.updateCopyStatus).toHaveBeenCalledWith(mockCopy.id, {
-      estadoDisponibilidad: 'MAINTENANCE',
-      estadoFisico: 'FAIR',
+      estado: 'EN_REPARACION',
     });
   });
 });

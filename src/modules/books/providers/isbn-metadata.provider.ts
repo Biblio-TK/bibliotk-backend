@@ -136,9 +136,11 @@ export class IsbnMetadataProvider {
       return null;
     }
 
-    const subtitle =
-      typeof volume.subtitle === 'string' ? volume.subtitle.trim() : '';
-    const titulo = subtitle ? `${rawTitle}: ${subtitle}` : rawTitle;
+    const subtitulo =
+      typeof volume.subtitle === 'string' && volume.subtitle.trim().length > 0
+        ? volume.subtitle.trim().slice(0, 255)
+        : null;
+    const titulo = rawTitle.slice(0, 255);
 
     const validAuthors = Array.isArray(volume.authors)
       ? volume.authors
@@ -151,17 +153,33 @@ export class IsbnMetadataProvider {
 
     const editorial =
       typeof volume.publisher === 'string' && volume.publisher.trim().length > 0
-        ? volume.publisher.trim()
+        ? volume.publisher.trim().slice(0, 120)
         : null;
 
     const firstCategory =
       Array.isArray(volume.categories) &&
       typeof volume.categories[0] === 'string' &&
       volume.categories[0].trim().length > 0
-        ? volume.categories[0].trim()
+        ? volume.categories[0].trim().slice(0, 80)
         : null;
 
     const anioPublicacion = this.extractPublicationYear(volume.publishedDate);
+
+    const idioma =
+      typeof volume.language === 'string' && volume.language.trim().length > 0
+        ? volume.language.trim().slice(0, 40)
+        : null;
+
+    const numeroPaginas =
+      typeof volume.pageCount === 'number' && volume.pageCount > 0
+        ? Math.trunc(volume.pageCount)
+        : null;
+
+    const descripcion =
+      typeof volume.description === 'string' &&
+      volume.description.trim().length > 0
+        ? volume.description.trim()
+        : null;
 
     const rawCover =
       volume.imageLinks?.thumbnail ?? volume.imageLinks?.smallThumbnail ?? null;
@@ -173,10 +191,14 @@ export class IsbnMetadataProvider {
     return {
       isbn,
       titulo,
+      subtitulo,
       autor,
       editorial,
-      genero: firstCategory,
+      categoria: firstCategory,
       anioPublicacion,
+      idioma,
+      numeroPaginas,
+      descripcion,
       portadaUrl,
     };
   }
@@ -191,9 +213,12 @@ export class IsbnMetadataProvider {
       return null;
     }
 
-    const subtitle =
-      typeof bookData.subtitle === 'string' ? bookData.subtitle.trim() : '';
-    const titulo = subtitle ? `${rawTitle}: ${subtitle}` : rawTitle;
+    const subtitulo =
+      typeof bookData.subtitle === 'string' &&
+      bookData.subtitle.trim().length > 0
+        ? bookData.subtitle.trim().slice(0, 255)
+        : null;
+    const titulo = rawTitle.slice(0, 255);
 
     const validAuthors = Array.isArray(bookData.authors)
       ? bookData.authors
@@ -209,17 +234,28 @@ export class IsbnMetadataProvider {
       Array.isArray(bookData.publishers) &&
       typeof bookData.publishers[0]?.name === 'string' &&
       bookData.publishers[0].name.trim().length > 0
-        ? bookData.publishers[0].name.trim()
+        ? bookData.publishers[0].name.trim().slice(0, 120)
         : null;
 
     const firstSubject =
       Array.isArray(bookData.subjects) &&
       typeof bookData.subjects[0]?.name === 'string' &&
       bookData.subjects[0].name.trim().length > 0
-        ? bookData.subjects[0].name.trim()
+        ? bookData.subjects[0].name.trim().slice(0, 80)
         : null;
 
     const anioPublicacion = this.extractPublicationYear(bookData.publish_date);
+
+    const numeroPaginas =
+      typeof bookData.number_of_pages === 'number' &&
+      bookData.number_of_pages > 0
+        ? Math.trunc(bookData.number_of_pages)
+        : null;
+
+    const descripcion =
+      typeof bookData.notes === 'string' && bookData.notes.trim().length > 0
+        ? bookData.notes.trim()
+        : null;
 
     const rawCover =
       bookData.cover?.large ??
@@ -234,10 +270,14 @@ export class IsbnMetadataProvider {
     return {
       isbn,
       titulo,
+      subtitulo,
       autor,
       editorial: firstPublisher,
-      genero: firstSubject,
+      categoria: firstSubject,
       anioPublicacion,
+      idioma: null,
+      numeroPaginas,
+      descripcion,
       portadaUrl,
     };
   }

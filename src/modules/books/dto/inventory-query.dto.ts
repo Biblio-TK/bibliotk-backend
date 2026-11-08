@@ -9,9 +9,11 @@ import {
   Min,
 } from 'class-validator';
 import {
-  estadoDisponibilidadCopiaEnum,
+  estadoEjemplarEnum,
+  formatoMaterialEnum,
   tipoAdquisicionEnum,
-  type EstadoDisponibilidadCopia,
+  type EstadoEjemplar,
+  type FormatoMaterial,
   type TipoAdquisicion,
 } from '../../../database/schema/books.schema';
 
@@ -38,7 +40,7 @@ export class InventoryQueryDto {
   limit?: number = 10;
 
   /**
-   * Término de búsqueda libre por título, autor, editorial o código ISBN.
+   * Término de búsqueda libre por título, subtítulo, autor, editorial o código ISBN.
    * @example 'Clean Code'
    */
   @IsOptional()
@@ -50,35 +52,45 @@ export class InventoryQueryDto {
   search?: string;
 
   /**
-   * Filtro opcional por género o categoría bibliográfica.
-   * @example 'Ingeniería de Software'
+   * Filtro opcional por categoría temática (`categorias.nombre`).
+   * @example 'Tecnología'
    */
   @IsOptional()
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,
   )
   @IsString()
-  @MaxLength(100)
-  genero?: string;
+  @MaxLength(80)
+  categoria?: string;
 
   /**
-   * Filtro opcional por modalidad de adquisición de los ejemplares ('PURCHASE' o 'DONATION').
-   * @example 'PURCHASE'
+   * Filtro opcional por formato del material (`libros.formato`: 'FISICO' o 'DIGITAL').
+   * @example 'FISICO'
+   */
+  @IsOptional()
+  @IsIn(formatoMaterialEnum.enumValues, {
+    message: 'El filtro formato debe ser FISICO o DIGITAL.',
+  })
+  formato?: FormatoMaterial;
+
+  /**
+   * Filtro opcional por modalidad de adquisición de los ejemplares (`ejemplares.adquisicion`: 'COMPRA', 'DONACION' u 'OTRO').
+   * @example 'COMPRA'
    */
   @IsOptional()
   @IsIn(tipoAdquisicionEnum.enumValues, {
-    message: 'El filtro tipoAdquisicion debe ser PURCHASE o DONATION.',
+    message: 'El filtro adquisicion debe ser COMPRA, DONACION u OTRO.',
   })
-  tipoAdquisicion?: TipoAdquisicion;
+  adquisicion?: TipoAdquisicion;
 
   /**
-   * Filtro opcional para listar libros que posean copias en un estado de disponibilidad específico.
-   * @example 'AVAILABLE'
+   * Filtro opcional para listar libros que posean ejemplares en un estado específico (`ejemplares.estado`).
+   * @example 'DISPONIBLE'
    */
   @IsOptional()
-  @IsIn(estadoDisponibilidadCopiaEnum.enumValues, {
+  @IsIn(estadoEjemplarEnum.enumValues, {
     message:
-      'El filtro estadoDisponibilidad debe ser AVAILABLE, LOANED, MAINTENANCE, LOST o RETIRED.',
+      'El filtro estado debe ser DISPONIBLE, PRESTADO, SOLO_SALA, EN_REPARACION, EXTRAVIADO o BAJA.',
   })
-  estadoDisponibilidad?: EstadoDisponibilidadCopia;
+  estado?: EstadoEjemplar;
 }
