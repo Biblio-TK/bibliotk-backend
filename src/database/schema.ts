@@ -46,3 +46,4 @@ export type NuevoLogRecord = typeof logsSistema.$inferInsert;
 
 export * from './schema/usuarios.schema';
 export * from './schema/books.schema';
+export * from './schema/circulacion.schema';

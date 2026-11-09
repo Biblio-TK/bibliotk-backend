@@ -9,15 +9,20 @@ import {
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'node:crypto';
 import type {
+  NuevoUsuarioRecord,
   UsuarioPublicoRecord,
   UsuarioRecord,
 } from '../../database/schema/usuarios.schema';
+import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
+import type { ActualizarAlumnoDto } from './dto/actualizar-alumno.dto';
+import type { CrearAlumnoAdminDto } from './dto/crear-alumno-admin.dto';
 import type { CrearSolicitudUsuarioDto } from './dto/crear-solicitud-usuario.dto';
 import type { DictaminarUsuarioDto } from './dto/dictaminar-usuario.dto';
 import type {
   DictamenUsuarioResponseDto,
   ExpedienteCredencialQrDto,
   FiltroUsuariosDto,
+  KpisUsuariosDto,
   PaginatedUsuariosResponseDto,
   UsuarioConCredencialDto,
   UsuarioPublicoDto,
@@ -103,6 +108,8 @@ export class UsuariosService {
     const data: UsuarioConCredencialDto[] = items.map((item) => ({
       ...this.toUsuarioPublico(item.usuario),
       credencialQr: item.credencialQr,
+      conMora: item.conMora,
+      montoMora: item.montoMora,
     }));
 
     return {
@@ -114,6 +121,302 @@ export class UsuariosService {
         totalPages,
       },
     };
+  }
+
+  async obtenerKpis(): Promise<KpisUsuariosDto> {
+    const kpis = await this.usuariosRepository.findKpis();
+
+    const porcentajeSolvencia =
+      kpis.totalUsuarios > 0
+        ? Number(
+            (
+              ((kpis.totalUsuarios - kpis.conMora) / kpis.totalUsuarios) *
+              100
+            ).toFixed(1),
+          )
+        : 0;
+
+    return {
+      totalUsuarios: kpis.totalUsuarios,
+      usuariosSolventes: Math.max(kpis.totalUsuarios - kpis.conMora, 0),
+      porcentajeSolvencia,
+      conMora: kpis.conMora,
+      montoMoraTotal: Number(kpis.montoMoraTotal.toFixed(2)),
+      credencialesEmitidas: kpis.credencialesEmitidas,
+      credencialesPendientes: Math.max(
+        kpis.totalUsuarios - kpis.credencialesEmitidas,
+        0,
+      ),
+    };
+  }
+
+  async crearAlumno(
+    dto: CrearAlumnoAdminDto,
+    actor: AuthenticatedUser,
+  ): Promise<ExpedienteCredencialQrDto> {
+    const normalizedEmail = dto.email.trim().toLowerCase();
+    const normalizedMatricula = dto.matriculaOIdentificador
+      .trim()
+      .toUpperCase();
+
+    const existingByEmail =
+      await this.usuariosRepository.findByEmail(normalizedEmail);
+    if (existingByEmail) {
+      throw new ConflictException(
+        `Ya existe una cuenta registrada con el correo electrónico ${normalizedEmail}.`,
+      );
+    }
+
+    const existingByMatricula =
+      await this.usuariosRepository.findByMatricula(normalizedMatricula);
+    if (existingByMatricula) {
+      throw new ConflictException(
+        `Ya existe una cuenta registrada con la matrícula o identificador ${normalizedMatricula}.`,
+      );
+    }
+
+    const passwordPlano =
+      dto.password && dto.password.length > 0
+        ? dto.password
+        : normalizedMatricula;
+    const passwordHash = await bcrypt.hash(passwordPlano, BCRYPT_SALT_ROUNDS);
+    const fechaExpiracionCredencial = this.parseFechaExpiracion(
+      dto.fechaExpiracionCredencial,
+    );
+    const qrTokenHash = randomBytes(QR_TOKEN_BYTES).toString('hex');
+
+    try {
+      const resultado = await this.usuariosRepository.crearAlumnoEnTransaccion({
+        matriculaOIdentificador: normalizedMatricula,
+        nombre: dto.nombre.trim(),
+        apellidos: dto.apellidos.trim(),
+        email: normalizedEmail,
+        passwordHash,
+        telefono: dto.telefono?.trim() ?? null,
+        fotografiaUrl: dto.fotografiaUrl?.trim() ?? null,
+        carreraOArea: dto.carreraOArea?.trim() ?? null,
+        limiteLibros: dto.limiteLibros ?? 3,
+        diasPrestamo: dto.diasPrestamo ?? 14,
+        fechaExpiracionCredencial,
+        qrTokenHash,
+        actorId: actor.id,
+        actorRol: actor.rol,
+      });
+
+      if (!resultado.credencialQr) {
+        throw new InternalServerErrorException(
+          'No fue posible emitir la credencial digital del alumno.',
+        );
+      }
+
+      return {
+        usuario: this.toUsuarioPublico(resultado.usuario),
+        credencialQr: resultado.credencialQr,
+      };
+    } catch (error: unknown) {
+      if (this.isUniqueConstraintError(error)) {
+        throw new ConflictException(
+          'El correo electrónico o la matrícula/identificador ya se encuentran registrados en el sistema.',
+        );
+      }
+
+      throw new InternalServerErrorException(
+        'No fue posible registrar al alumno en el padrón.',
+      );
+    }
+  }
+
+  async actualizarAlumno(
+    usuarioId: string,
+    dto: ActualizarAlumnoDto,
+    actor: AuthenticatedUser,
+  ): Promise<UsuarioPublicoDto> {
+    const usuario = await this.usuariosRepository.findById(usuarioId);
+    if (!usuario) {
+      throw new NotFoundException(
+        `No se encontró el usuario con identificador ${usuarioId}.`,
+      );
+    }
+
+    if (usuario.rol !== 'LECTOR') {
+      throw new BadRequestException(
+        'Únicamente es posible actualizar cuentas de alumnos con rol LECTOR desde este módulo.',
+      );
+    }
+
+    const cambios: Partial<NuevoUsuarioRecord> = {};
+
+    if (dto.matriculaOIdentificador !== undefined) {
+      const normalizedMatricula = dto.matriculaOIdentificador
+        .trim()
+        .toUpperCase();
+
+      if (normalizedMatricula !== usuario.matriculaOIdentificador) {
+        const existente =
+          await this.usuariosRepository.findByMatricula(normalizedMatricula);
+        if (existente && existente.id !== usuario.id) {
+          throw new ConflictException(
+            `Ya existe una cuenta registrada con la matrícula o identificador ${normalizedMatricula}.`,
+          );
+        }
+      }
+
+      cambios.matriculaOIdentificador = normalizedMatricula;
+    }
+
+    if (dto.email !== undefined) {
+      const normalizedEmail = dto.email.trim().toLowerCase();
+
+      if (normalizedEmail !== usuario.email) {
+        const existente =
+          await this.usuariosRepository.findByEmail(normalizedEmail);
+        if (existente && existente.id !== usuario.id) {
+          throw new ConflictException(
+            `Ya existe una cuenta registrada con el correo electrónico ${normalizedEmail}.`,
+          );
+        }
+      }
+
+      cambios.email = normalizedEmail;
+    }
+
+    if (dto.nombre !== undefined) {
+      cambios.nombre = dto.nombre.trim();
+    }
+
+    if (dto.apellidos !== undefined) {
+      cambios.apellidos = dto.apellidos.trim();
+    }
+
+    if (dto.password !== undefined) {
+      cambios.passwordHash = await bcrypt.hash(
+        dto.password,
+        BCRYPT_SALT_ROUNDS,
+      );
+    }
+
+    if (dto.telefono !== undefined) {
+      cambios.telefono = dto.telefono?.trim() || null;
+    }
+
+    if (dto.fotografiaUrl !== undefined) {
+      cambios.fotografiaUrl = dto.fotografiaUrl?.trim() || null;
+    }
+
+    if (dto.carreraOArea !== undefined) {
+      cambios.carreraOArea = dto.carreraOArea?.trim() || null;
+    }
+
+    if (dto.limiteLibros !== undefined) {
+      cambios.limiteLibros = dto.limiteLibros;
+    }
+
+    if (dto.diasPrestamo !== undefined) {
+      cambios.diasPrestamo = dto.diasPrestamo;
+    }
+
+    const actualizarExpiracionCredencial =
+      dto.fechaExpiracionCredencial !== undefined;
+    const fechaExpiracionCredencial = actualizarExpiracionCredencial
+      ? this.parseFechaExpiracion(dto.fechaExpiracionCredencial)
+      : null;
+
+    if (Object.keys(cambios).length === 0 && !actualizarExpiracionCredencial) {
+      return this.toUsuarioPublico(usuario);
+    }
+
+    try {
+      const usuarioActualizado =
+        await this.usuariosRepository.actualizarAlumnoEnTransaccion({
+          usuarioId: usuario.id,
+          cambios,
+          actualizarExpiracionCredencial,
+          fechaExpiracionCredencial,
+          actorId: actor.id,
+          actorRol: actor.rol,
+        });
+
+      return this.toUsuarioPublico(usuarioActualizado);
+    } catch (error: unknown) {
+      if (this.isUniqueConstraintError(error)) {
+        throw new ConflictException(
+          'El correo electrónico o la matrícula/identificador ya se encuentran registrados en el sistema.',
+        );
+      }
+
+      throw new InternalServerErrorException(
+        'No fue posible actualizar los datos del alumno.',
+      );
+    }
+  }
+
+  async regenerarCredencial(
+    usuarioId: string,
+    actor: AuthenticatedUser,
+  ): Promise<ExpedienteCredencialQrDto> {
+    const usuario = await this.usuariosRepository.findById(usuarioId);
+    if (!usuario) {
+      throw new NotFoundException(
+        `No se encontró el usuario con identificador ${usuarioId}.`,
+      );
+    }
+
+    if (usuario.rol !== 'LECTOR') {
+      throw new BadRequestException(
+        'Únicamente es posible regenerar credenciales de alumnos con rol LECTOR.',
+      );
+    }
+
+    if (usuario.estado !== 'ACTIVO') {
+      throw new BadRequestException(
+        `Solo se puede regenerar la credencial de un alumno ACTIVO (estado actual: ${usuario.estado}).`,
+      );
+    }
+
+    const qrTokenHash = randomBytes(QR_TOKEN_BYTES).toString('hex');
+    const credencial =
+      await this.usuariosRepository.regenerarCredencialEnTransaccion({
+        usuarioId: usuario.id,
+        qrTokenHash,
+        actorId: actor.id,
+        actorRol: actor.rol,
+      });
+
+    return {
+      usuario: this.toUsuarioPublico(usuario),
+      credencialQr: credencial,
+    };
+  }
+
+  async darDeBaja(
+    usuarioId: string,
+    actor: AuthenticatedUser,
+  ): Promise<UsuarioPublicoDto> {
+    const usuario = await this.usuariosRepository.findById(usuarioId);
+    if (!usuario) {
+      throw new NotFoundException(
+        `No se encontró el usuario con identificador ${usuarioId}.`,
+      );
+    }
+
+    if (usuario.rol !== 'LECTOR') {
+      throw new BadRequestException(
+        'Únicamente es posible dar de baja cuentas de alumnos con rol LECTOR.',
+      );
+    }
+
+    if (usuario.estado === 'INACTIVO') {
+      return this.toUsuarioPublico(usuario);
+    }
+
+    const usuarioActualizado =
+      await this.usuariosRepository.bajaLogicaEnTransaccion({
+        usuarioId: usuario.id,
+        actorId: actor.id,
+        actorRol: actor.rol,
+      });
+
+    return this.toUsuarioPublico(usuarioActualizado);
   }
 
   async dictaminarUsuario(
@@ -280,6 +583,27 @@ export class UsuariosService {
       usuario: this.toUsuarioPublico(usuario),
       credencialQr,
     };
+  }
+
+  private parseFechaExpiracion(value?: string | null): Date | null {
+    if (value === undefined || value === null || value.trim().length === 0) {
+      return null;
+    }
+
+    const parsedDate = new Date(value);
+    if (Number.isNaN(parsedDate.getTime())) {
+      throw new BadRequestException(
+        'La fecha de expiración de la credencial proporcionada no es válida.',
+      );
+    }
+
+    if (parsedDate.getTime() <= Date.now()) {
+      throw new BadRequestException(
+        'La fecha de expiración de la credencial debe ser posterior a la fecha actual.',
+      );
+    }
+
+    return parsedDate;
   }
 
   private toUsuarioPublico(user: UsuarioRecord): UsuarioPublicoRecord {

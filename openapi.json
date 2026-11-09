@@ -373,6 +373,40 @@
         ]
       }
     },
+    "/usuarios/kpis": {
+      "get": {
+        "description": "Devuelve el total de alumnos, solventes, mora pendiente y credenciales QR emitidas para las tarjetas del padrón.",
+        "operationId": "obtenerKpisUsuarios",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Métricas del padrón de alumnos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KpisUsuariosDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "403": {
+            "description": "Sin permisos para consultar el padrón."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Obtener KPIs del padrón",
+        "tags": [
+          "Usuarios"
+        ]
+      }
+    },
     "/usuarios": {
       "get": {
         "description": "Consulta paginadamente el padrón de usuarios permitiendo filtrar por estado de cuenta, rol o búsqueda por nombre, matrícula y correo.",
@@ -460,9 +494,62 @@
           },
           "400": {
             "description": "Parámetros de filtrado inválidos."
+          },
+          "403": {
+            "description": "Sin permisos para consultar el padrón."
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "Listar usuarios",
+        "tags": [
+          "Usuarios"
+        ]
+      },
+      "post": {
+        "description": "Registra un alumno con rol LECTOR fijo, estado ACTIVO y emite su credencial digital QR en la misma transacción.",
+        "operationId": "crearAlumno",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrearAlumnoAdminDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Alumno registrado y credencial digital emitida.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpedienteCredencialQrDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Datos de entrada inválidos."
+          },
+          "403": {
+            "description": "Sin permisos para registrar alumnos."
+          },
+          "409": {
+            "description": "La matrícula o el correo electrónico ya están registrados."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Alta directa de alumno",
         "tags": [
           "Usuarios"
         ]
@@ -516,7 +603,161 @@
             "description": "Usuario no encontrado."
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "Dictaminar estado de usuario",
+        "tags": [
+          "Usuarios"
+        ]
+      }
+    },
+    "/usuarios/{id}": {
+      "patch": {
+        "description": "Actualiza los datos editables de un alumno. El rol permanece fijo en LECTOR.",
+        "operationId": "actualizarAlumno",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Identificador único UUID v4 del usuario en `public.usuarios`.",
+            "schema": {
+              "format": "uuid",
+              "example": "550e8400-e29b-41d4-a716-446655440000",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActualizarAlumnoDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Datos del alumno actualizados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsuarioPublicoDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Datos inválidos o el usuario no es un alumno LECTOR."
+          },
+          "404": {
+            "description": "Usuario no encontrado."
+          },
+          "409": {
+            "description": "La matrícula o el correo electrónico ya están registrados."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Actualizar datos de alumno",
+        "tags": [
+          "Usuarios"
+        ]
+      },
+      "delete": {
+        "description": "Cambia el estado del alumno a INACTIVO y deshabilita su credencial digital QR.",
+        "operationId": "darDeBajaAlumno",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Identificador único UUID v4 del usuario en `public.usuarios`.",
+            "schema": {
+              "format": "uuid",
+              "example": "550e8400-e29b-41d4-a716-446655440000",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Alumno dado de baja correctamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsuarioPublicoDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "El usuario no es un alumno con rol LECTOR."
+          },
+          "404": {
+            "description": "Usuario no encontrado."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Baja lógica de alumno",
+        "tags": [
+          "Usuarios"
+        ]
+      }
+    },
+    "/usuarios/{id}/credencial/regenerar": {
+      "post": {
+        "description": "Revoca el código QR anterior y genera uno nuevo para la credencial digital del alumno.",
+        "operationId": "regenerarCredencialQr",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Identificador único UUID v4 del usuario en `public.usuarios`.",
+            "schema": {
+              "format": "uuid",
+              "example": "550e8400-e29b-41d4-a716-446655440000",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Credencial QR regenerada correctamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpedienteCredencialQrDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "El usuario no es un alumno activo con rol LECTOR."
+          },
+          "404": {
+            "description": "Usuario no encontrado."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Regenerar credencial QR",
         "tags": [
           "Usuarios"
         ]
@@ -1764,7 +2005,6 @@
             "example": "Ingeniería en Sistemas Computacionales"
           },
           "rol": {
-            "type": "string",
             "description": "Nivel de acceso asignado ('ADMIN', 'BIBLIOTECARIO', 'LECTOR').",
             "example": "LECTOR",
             "default": "LECTOR",
@@ -1772,10 +2012,10 @@
               "ADMIN",
               "BIBLIOTECARIO",
               "LECTOR"
-            ]
+            ],
+            "type": "string"
           },
           "estado": {
-            "type": "string",
             "description": "Estado actual de la cuenta ('PENDIENTE', 'ACTIVO', 'RECHAZADO', 'SUSPENDIDO', 'INACTIVO').",
             "example": "ACTIVO",
             "default": "PENDIENTE",
@@ -1785,7 +2025,8 @@
               "RECHAZADO",
               "SUSPENDIDO",
               "INACTIVO"
-            ]
+            ],
+            "type": "string"
           },
           "limiteLibros": {
             "type": "number",
@@ -1850,6 +2091,55 @@
           "ultimoAcceso",
           "createdAt",
           "updatedAt"
+        ]
+      },
+      "KpisUsuariosDto": {
+        "type": "object",
+        "properties": {
+          "totalUsuarios": {
+            "type": "number",
+            "description": "Total de alumnos registrados en el padrón.",
+            "example": 1420
+          },
+          "usuariosSolventes": {
+            "type": "number",
+            "description": "Alumnos sin adeudos pendientes.",
+            "example": 1385
+          },
+          "porcentajeSolvencia": {
+            "type": "number",
+            "description": "Porcentaje de alumnos solventes sobre el total del padrón.",
+            "example": 97.5
+          },
+          "conMora": {
+            "type": "number",
+            "description": "Alumnos con al menos una multa pendiente de pago.",
+            "example": 28
+          },
+          "montoMoraTotal": {
+            "type": "number",
+            "description": "Monto total pendiente de pago por concepto de multas.",
+            "example": 420
+          },
+          "credencialesEmitidas": {
+            "type": "number",
+            "description": "Credenciales QR activas emitidas a alumnos del padrón.",
+            "example": 1310
+          },
+          "credencialesPendientes": {
+            "type": "number",
+            "description": "Alumnos del padrón que aún no cuentan con una credencial QR activa.",
+            "example": 110
+          }
+        },
+        "required": [
+          "totalUsuarios",
+          "usuariosSolventes",
+          "porcentajeSolvencia",
+          "conMora",
+          "montoMoraTotal",
+          "credencialesEmitidas",
+          "credencialesPendientes"
         ]
       },
       "CredencialQrDto": {
@@ -2024,6 +2314,16 @@
                 "$ref": "#/components/schemas/CredencialQrDto"
               }
             ]
+          },
+          "conMora": {
+            "type": "boolean",
+            "description": "Indica si el alumno tiene al menos una multa pendiente de pago.",
+            "example": false
+          },
+          "montoMora": {
+            "type": "number",
+            "description": "Monto total pendiente de pago por multas del alumno (MXN).",
+            "example": 0
           }
         },
         "required": [
@@ -2045,7 +2345,9 @@
           "ultimoAcceso",
           "createdAt",
           "updatedAt",
-          "credencialQr"
+          "credencialQr",
+          "conMora",
+          "montoMora"
         ]
       },
       "MetadatosPaginacionUsuariosDto": {
@@ -2101,6 +2403,116 @@
         "required": [
           "data",
           "meta"
+        ]
+      },
+      "CrearAlumnoAdminDto": {
+        "type": "object",
+        "properties": {
+          "matriculaOIdentificador": {
+            "type": "string",
+            "description": "Matrícula escolar única del alumno.",
+            "example": "2021-0492",
+            "minLength": 3,
+            "maxLength": 50
+          },
+          "nombre": {
+            "type": "string",
+            "description": "Nombre(s) de pila del alumno.",
+            "example": "Alejandro",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "apellidos": {
+            "type": "string",
+            "description": "Apellidos paterno y materno del alumno.",
+            "example": "Morales Méndez",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "email": {
+            "type": "string",
+            "description": "Correo electrónico institucional único del alumno.",
+            "example": "alejandro.morales@universidad.edu.mx",
+            "maxLength": 150,
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "description": "Contraseña de acceso en texto plano (opcional). Si se omite, se utiliza la matrícula como contraseña por defecto.",
+            "example": "AlumnoPass2026!",
+            "minLength": 6,
+            "maxLength": 100
+          },
+          "telefono": {
+            "type": "string",
+            "nullable": true,
+            "description": "Número telefónico de contacto del alumno (opcional).",
+            "example": "8712345678",
+            "maxLength": 20
+          },
+          "fotografiaUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Ruta o URL de la fotografía de perfil para la credencial digital (opcional).",
+            "example": "https://cdn.bibliotk.com/fotos/20210492.jpg",
+            "maxLength": 2048
+          },
+          "carreraOArea": {
+            "type": "string",
+            "nullable": true,
+            "description": "Carrera, programa educativo o área de adscripción del alumno (opcional).",
+            "example": "Ingeniería en Tecnologías de la Información",
+            "maxLength": 120
+          },
+          "limiteLibros": {
+            "type": "number",
+            "description": "Cantidad máxima de libros permitidos en préstamo simultáneo.",
+            "example": 3,
+            "minimum": 0
+          },
+          "diasPrestamo": {
+            "type": "number",
+            "description": "Plazo máximo en días autorizado para préstamos del alumno.",
+            "example": 14,
+            "minimum": 1
+          },
+          "fechaExpiracionCredencial": {
+            "type": "string",
+            "nullable": true,
+            "description": "Fecha límite de vigencia de la credencial digital QR en formato ISO 8601 (opcional).",
+            "example": "2026-12-31T23:59:59.000Z"
+          }
+        },
+        "required": [
+          "matriculaOIdentificador",
+          "nombre",
+          "apellidos",
+          "email"
+        ]
+      },
+      "ExpedienteCredencialQrDto": {
+        "type": "object",
+        "properties": {
+          "usuario": {
+            "description": "Datos del expediente del lector titular para renderizar el gafete digital en la PWA móvil.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UsuarioPublicoDto"
+              }
+            ]
+          },
+          "credencialQr": {
+            "description": "Credencial digital activa con su `qrTokenHash` y vigencia.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CredencialQrDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "usuario",
+          "credencialQr"
         ]
       },
       "DictaminarUsuarioDto": {
@@ -2168,30 +2580,84 @@
           "credencialQr"
         ]
       },
-      "ExpedienteCredencialQrDto": {
+      "ActualizarAlumnoDto": {
         "type": "object",
         "properties": {
-          "usuario": {
-            "description": "Datos del expediente del lector titular para renderizar el gafete digital en la PWA móvil.",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/UsuarioPublicoDto"
-              }
-            ]
+          "matriculaOIdentificador": {
+            "type": "string",
+            "description": "Matrícula escolar única del alumno.",
+            "example": "2021-0492",
+            "minLength": 3,
+            "maxLength": 50
           },
-          "credencialQr": {
-            "description": "Credencial digital activa con su `qrTokenHash` y vigencia.",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/CredencialQrDto"
-              }
-            ]
+          "nombre": {
+            "type": "string",
+            "description": "Nombre(s) de pila del alumno.",
+            "example": "Alejandro",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "apellidos": {
+            "type": "string",
+            "description": "Apellidos paterno y materno del alumno.",
+            "example": "Morales Méndez",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "email": {
+            "type": "string",
+            "description": "Correo electrónico institucional único del alumno.",
+            "example": "alejandro.morales@universidad.edu.mx",
+            "maxLength": 150,
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "description": "Contraseña de acceso en texto plano (opcional). Si se omite, se utiliza la matrícula como contraseña por defecto.",
+            "example": "AlumnoPass2026!",
+            "minLength": 6,
+            "maxLength": 100
+          },
+          "telefono": {
+            "type": "string",
+            "nullable": true,
+            "description": "Número telefónico de contacto del alumno (opcional).",
+            "example": "8712345678",
+            "maxLength": 20
+          },
+          "fotografiaUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Ruta o URL de la fotografía de perfil para la credencial digital (opcional).",
+            "example": "https://cdn.bibliotk.com/fotos/20210492.jpg",
+            "maxLength": 2048
+          },
+          "carreraOArea": {
+            "type": "string",
+            "nullable": true,
+            "description": "Carrera, programa educativo o área de adscripción del alumno (opcional).",
+            "example": "Ingeniería en Tecnologías de la Información",
+            "maxLength": 120
+          },
+          "limiteLibros": {
+            "type": "number",
+            "description": "Cantidad máxima de libros permitidos en préstamo simultáneo.",
+            "example": 3,
+            "minimum": 0
+          },
+          "diasPrestamo": {
+            "type": "number",
+            "description": "Plazo máximo en días autorizado para préstamos del alumno.",
+            "example": 14,
+            "minimum": 1
+          },
+          "fechaExpiracionCredencial": {
+            "type": "string",
+            "nullable": true,
+            "description": "Fecha límite de vigencia de la credencial digital QR en formato ISO 8601 (opcional).",
+            "example": "2026-12-31T23:59:59.000Z"
           }
-        },
-        "required": [
-          "usuario",
-          "credencialQr"
-        ]
+        }
       },
       "ValidacionQrMostradorDto": {
         "type": "object",

@@ -227,6 +227,18 @@ export class UsuarioConCredencialDto extends UsuarioPublicoDto {
    * Datos de la credencial digital QR asociada al usuario (o null si aún no ha sido emitida).
    */
   credencialQr!: CredencialQrDto | null;
+
+  /**
+   * Indica si el alumno tiene al menos una multa pendiente de pago.
+   * @example false
+   */
+  conMora!: boolean;
+
+  /**
+   * Monto total pendiente de pago por multas del alumno (MXN).
+   * @example 0
+   */
+  montoMora!: number;
 }
 
 export class MetadatosPaginacionUsuariosDto {
@@ -307,4 +319,48 @@ export class ValidacionQrMostradorDto {
    * Datos de la credencial QR escaneada en mostrador o kiosco.
    */
   credencialQr!: CredencialQrDto;
+}
+
+export class KpisUsuariosDto {
+  /**
+   * Total de alumnos registrados en el padrón.
+   * @example 1420
+   */
+  totalUsuarios!: number;
+
+  /**
+   * Alumnos sin adeudos pendientes.
+   * @example 1385
+   */
+  usuariosSolventes!: number;
+
+  /**
+   * Porcentaje de alumnos solventes sobre el total del padrón.
+   * @example 97.5
+   */
+  porcentajeSolvencia!: number;
+
+  /**
+   * Alumnos con al menos una multa pendiente de pago.
+   * @example 28
+   */
+  conMora!: number;
+
+  /**
+   * Monto total pendiente de pago por concepto de multas.
+   * @example 420.0
+   */
+  montoMoraTotal!: number;
+
+  /**
+   * Credenciales QR activas emitidas a alumnos del padrón.
+   * @example 1310
+   */
+  credencialesEmitidas!: number;
+
+  /**
+   * Alumnos del padrón que aún no cuentan con una credencial QR activa.
+   * @example 110
+   */
+  credencialesPendientes!: number;
 }
