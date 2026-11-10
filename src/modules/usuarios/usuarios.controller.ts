@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -8,9 +9,11 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiBearerAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
   ApiForbiddenResponse,
@@ -18,7 +21,15 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../../auth/guards/roles.guard';
+import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
+import { ActualizarAlumnoDto } from './dto/actualizar-alumno.dto';
+import { CrearAlumnoAdminDto } from './dto/crear-alumno-admin.dto';
 import { CrearSolicitudUsuarioDto } from './dto/crear-solicitud-usuario.dto';
 import {
   DictaminarUsuarioDto,
@@ -29,11 +40,14 @@ import {
   DictamenUsuarioResponseDto,
   ExpedienteCredencialQrDto,
   FiltroUsuariosDto,
+  KpisUsuariosDto,
   PaginatedUsuariosResponseDto,
   UsuarioPublicoDto,
   ValidacionQrMostradorDto,
 } from './dto/filtro-usuarios.dto';
 import { UsuariosService } from './usuarios.service';
+
+const ROLES_GESTION_PADRON = ['ADMIN', 'BIBLIOTECARIO'] as const;
 
 @ApiTags('Usuarios')
 @Controller('usuarios')
@@ -68,10 +82,41 @@ export class UsuariosController {
   }
 
   /**
+   * Obtiene las métricas rápidas del padrón de alumnos.
+   */
+  @Get('kpis')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(...ROLES_GESTION_PADRON)
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    operationId: 'obtenerKpisUsuarios',
+    summary: 'Obtener KPIs del padrón',
+    description:
+      'Devuelve el total de alumnos, solventes, mora pendiente y credenciales QR emitidas para las tarjetas del padrón.',
+  })
+  @ApiOkResponse({
+    description: 'Métricas del padrón de alumnos.',
+    type: KpisUsuariosDto,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
+  @ApiForbiddenResponse({
+    description: 'Sin permisos para consultar el padrón.',
+  })
+  async obtenerKpis(): Promise<KpisUsuariosDto> {
+    return this.usuariosService.obtenerKpis();
+  }
+
+  /**
    * Obtiene el listado paginado de usuarios con filtros opcionales.
    */
   @Get()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(...ROLES_GESTION_PADRON)
   @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
   @ApiOperation({
     operationId: 'listarUsuarios',
     summary: 'Listar usuarios',
@@ -85,6 +130,9 @@ export class UsuariosController {
   @ApiBadRequestResponse({
     description: 'Parámetros de filtrado inválidos.',
   })
+  @ApiForbiddenResponse({
+    description: 'Sin permisos para consultar el padrón.',
+  })
   async listarUsuarios(
     @Query() filtro: FiltroUsuariosDto,
   ): Promise<PaginatedUsuariosResponseDto> {
@@ -92,10 +140,47 @@ export class UsuariosController {
   }
 
   /**
+   * Registra directamente a un alumno en el padrón y emite su credencial QR.
+   */
+  @Post()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(...ROLES_GESTION_PADRON)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiBearerAuth()
+  @ApiOperation({
+    operationId: 'crearAlumno',
+    summary: 'Alta directa de alumno',
+    description:
+      'Registra un alumno con rol LECTOR fijo, estado ACTIVO y emite su credencial digital QR en la misma transacción.',
+  })
+  @ApiCreatedResponse({
+    description: 'Alumno registrado y credencial digital emitida.',
+    type: ExpedienteCredencialQrDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'Datos de entrada inválidos.',
+  })
+  @ApiConflictResponse({
+    description: 'La matrícula o el correo electrónico ya están registrados.',
+  })
+  @ApiForbiddenResponse({
+    description: 'Sin permisos para registrar alumnos.',
+  })
+  async crearAlumno(
+    @Body() dto: CrearAlumnoAdminDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<ExpedienteCredencialQrDto> {
+    return this.usuariosService.crearAlumno(dto, actor);
+  }
+
+  /**
    * Aprueba, rechaza o suspende la cuenta de un usuario.
    */
   @Patch(':id/dictaminar')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(...ROLES_GESTION_PADRON)
   @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
   @ApiOperation({
     operationId: 'dictaminarUsuario',
     summary: 'Dictaminar estado de usuario',
@@ -120,6 +205,103 @@ export class UsuariosController {
     @Body() dto: DictaminarUsuarioDto,
   ): Promise<DictamenUsuarioResponseDto> {
     return this.usuariosService.dictaminarUsuario(params.id, dto);
+  }
+
+  /**
+   * Actualiza los datos de un alumno sin permitir modificar su rol.
+   */
+  @Patch(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(...ROLES_GESTION_PADRON)
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    operationId: 'actualizarAlumno',
+    summary: 'Actualizar datos de alumno',
+    description:
+      'Actualiza los datos editables de un alumno. El rol permanece fijo en LECTOR.',
+  })
+  @ApiOkResponse({
+    description: 'Datos del alumno actualizados.',
+    type: UsuarioPublicoDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'Datos inválidos o el usuario no es un alumno LECTOR.',
+  })
+  @ApiConflictResponse({
+    description: 'La matrícula o el correo electrónico ya están registrados.',
+  })
+  @ApiNotFoundResponse({
+    description: 'Usuario no encontrado.',
+  })
+  async actualizarAlumno(
+    @Param() params: UsuarioIdParamDto,
+    @Body() dto: ActualizarAlumnoDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<UsuarioPublicoDto> {
+    return this.usuariosService.actualizarAlumno(params.id, dto, actor);
+  }
+
+  /**
+   * Revoca la credencial vigente y emite un nuevo código QR.
+   */
+  @Post(':id/credencial/regenerar')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(...ROLES_GESTION_PADRON)
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    operationId: 'regenerarCredencialQr',
+    summary: 'Regenerar credencial QR',
+    description:
+      'Revoca el código QR anterior y genera uno nuevo para la credencial digital del alumno.',
+  })
+  @ApiOkResponse({
+    description: 'Credencial QR regenerada correctamente.',
+    type: ExpedienteCredencialQrDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'El usuario no es un alumno activo con rol LECTOR.',
+  })
+  @ApiNotFoundResponse({
+    description: 'Usuario no encontrado.',
+  })
+  async regenerarCredencialQr(
+    @Param() params: UsuarioIdParamDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<ExpedienteCredencialQrDto> {
+    return this.usuariosService.regenerarCredencial(params.id, actor);
+  }
+
+  /**
+   * Aplica la baja lógica de un alumno y deshabilita su credencial QR.
+   */
+  @Delete(':id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(...ROLES_GESTION_PADRON)
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    operationId: 'darDeBajaAlumno',
+    summary: 'Baja lógica de alumno',
+    description:
+      'Cambia el estado del alumno a INACTIVO y deshabilita su credencial digital QR.',
+  })
+  @ApiOkResponse({
+    description: 'Alumno dado de baja correctamente.',
+    type: UsuarioPublicoDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'El usuario no es un alumno con rol LECTOR.',
+  })
+  @ApiNotFoundResponse({
+    description: 'Usuario no encontrado.',
+  })
+  async darDeBajaAlumno(
+    @Param() params: UsuarioIdParamDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<UsuarioPublicoDto> {
+    return this.usuariosService.darDeBaja(params.id, actor);
   }
 
   /**

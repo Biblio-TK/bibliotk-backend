@@ -1,10 +1,19 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  desc,
+  eq,
+  ilike,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import {
   DRIZZLE_DB,
   type DrizzleDatabase,
 } from '../../../database/database.provider';
-import { logsSistema } from '../../../database/schema';
+import { logsSistema, multas } from '../../../database/schema';
 import {
   credencialesQr,
   usuarios,
@@ -17,9 +26,16 @@ import {
 import type { EstadoDictamen } from '../dto/dictaminar-usuario.dto';
 import type { FiltroUsuariosDto } from '../dto/filtro-usuarios.dto';
 
+const ESTADOS_FUERA_DEL_PADRON = ['INACTIVO', 'RECHAZADO'] as const;
+
 export interface UsuarioConCredencialRow {
   usuario: UsuarioRecord;
   credencialQr: CredencialQrRecord | null;
+}
+
+export interface UsuarioPadronRow extends UsuarioConCredencialRow {
+  conMora: boolean;
+  montoMora: number;
 }
 
 export interface UsuarioConCredencialJoinRow {
@@ -40,6 +56,52 @@ export interface DictaminarUsuarioTxInput {
 export interface DictaminarUsuarioTxResult {
   usuario: UsuarioRecord;
   credencialQr: CredencialQrRecord | null;
+}
+
+export interface CrearAlumnoTxInput {
+  matriculaOIdentificador: string;
+  nombre: string;
+  apellidos: string;
+  email: string;
+  passwordHash: string;
+  telefono: string | null;
+  fotografiaUrl: string | null;
+  carreraOArea: string | null;
+  limiteLibros: number;
+  diasPrestamo: number;
+  fechaExpiracionCredencial: Date | null;
+  qrTokenHash: string;
+  actorId: string;
+  actorRol: RolUsuario;
+}
+
+export interface ActualizarAlumnoTxInput {
+  usuarioId: string;
+  cambios: Partial<NuevoUsuarioRecord>;
+  actualizarExpiracionCredencial: boolean;
+  fechaExpiracionCredencial: Date | null;
+  actorId: string;
+  actorRol: RolUsuario;
+}
+
+export interface RegenerarCredencialTxInput {
+  usuarioId: string;
+  qrTokenHash: string;
+  actorId: string;
+  actorRol: RolUsuario;
+}
+
+export interface BajaLogicaTxInput {
+  usuarioId: string;
+  actorId: string;
+  actorRol: RolUsuario;
+}
+
+export interface KpisUsuariosRow {
+  totalUsuarios: number;
+  conMora: number;
+  montoMoraTotal: number;
+  credencialesEmitidas: number;
 }
 
 @Injectable()
@@ -91,7 +153,7 @@ export class UsuariosRepository {
 
   async findPaginated(
     filtro: FiltroUsuariosDto,
-  ): Promise<{ items: UsuarioConCredencialRow[]; totalItems: number }> {
+  ): Promise<{ items: UsuarioPadronRow[]; totalItems: number }> {
     const page = filtro.page ?? 1;
     const limit = filtro.limit ?? 10;
     const offset = (page - 1) * limit;
@@ -104,6 +166,12 @@ export class UsuariosRepository {
 
     if (filtro.rol) {
       conditions.push(eq(usuarios.rol, filtro.rol));
+    }
+
+    if (filtro.rol === 'LECTOR' && !filtro.estado) {
+      conditions.push(
+        notInArray(usuarios.estado, [...ESTADOS_FUERA_DEL_PADRON]),
+      );
     }
 
     if (filtro.search && filtro.search.trim().length > 0) {
@@ -135,6 +203,16 @@ export class UsuariosRepository {
       .select({
         usuario: usuarios,
         credencialQr: credencialesQr,
+        conMora: sql<boolean>`EXISTS (
+          SELECT 1 FROM multas
+          WHERE multas.usuario_id = ${usuarios.id}
+            AND multas.estado = 'PENDIENTE'
+        )`,
+        montoMora: sql<string>`COALESCE((
+          SELECT SUM(multas.monto) FROM multas
+          WHERE multas.usuario_id = ${usuarios.id}
+            AND multas.estado = 'PENDIENTE'
+        ), 0)`,
       })
       .from(usuarios)
       .leftJoin(credencialesQr, eq(credencialesQr.usuarioId, usuarios.id))
@@ -143,9 +221,11 @@ export class UsuariosRepository {
       .limit(limit)
       .offset(offset);
 
-    const items: UsuarioConCredencialRow[] = rows.map((row) => ({
+    const items: UsuarioPadronRow[] = rows.map((row) => ({
       usuario: row.usuario,
       credencialQr: row.credencialQr ?? null,
+      conMora: Boolean(row.conMora),
+      montoMora: Number(row.montoMora ?? 0),
     }));
 
     return {
@@ -218,7 +298,7 @@ export class UsuariosRepository {
           rolEnMomento: input.rolAprobador,
           nivel: 'INFO',
           modulo: 'USUARIOS',
-          accion: 'APROBAR_USUARIO_Y_EMITIR_QR',
+          accion: 'DICTAMEN_APROBADO',
           entidadAfectada: 'usuarios',
           entidadId: input.usuarioId,
           datosAnteriores: usuarioAnterior
@@ -267,8 +347,8 @@ export class UsuariosRepository {
         modulo: 'USUARIOS',
         accion:
           input.nuevoEstado === 'RECHAZADO'
-            ? 'RECHAZAR_SOLICITUD_USUARIO'
-            : 'SUSPENDER_CUENTA_USUARIO',
+            ? 'DICTAMEN_RECHAZADO'
+            : 'DICTAMEN_SUSPENDIDO',
         entidadAfectada: 'usuarios',
         entidadId: input.usuarioId,
         datosAnteriores: usuarioAnterior
@@ -283,6 +363,266 @@ export class UsuariosRepository {
         credencialQr: credencialActualizada,
       };
     });
+  }
+
+  async crearAlumnoEnTransaccion(
+    input: CrearAlumnoTxInput,
+  ): Promise<DictaminarUsuarioTxResult> {
+    return this.db.transaction(async (tx) => {
+      const now = new Date();
+
+      const [usuarioCreado] = await tx
+        .insert(usuarios)
+        .values({
+          matriculaOIdentificador: input.matriculaOIdentificador,
+          nombre: input.nombre,
+          apellidos: input.apellidos,
+          email: input.email,
+          passwordHash: input.passwordHash,
+          telefono: input.telefono,
+          fotografiaUrl: input.fotografiaUrl,
+          carreraOArea: input.carreraOArea,
+          rol: 'LECTOR',
+          estado: 'ACTIVO',
+          limiteLibros: input.limiteLibros,
+          diasPrestamo: input.diasPrestamo,
+          aprobadoPorId: input.actorId,
+          fechaAprobacion: now,
+          motivoRechazoOSuspension: null,
+          updatedAt: now,
+        })
+        .returning();
+
+      const [credencialEmitida] = await tx
+        .insert(credencialesQr)
+        .values({
+          usuarioId: usuarioCreado.id,
+          qrTokenHash: input.qrTokenHash,
+          estaActiva: true,
+          fechaEmision: now,
+          fechaExpiracion: input.fechaExpiracionCredencial,
+          updatedAt: now,
+        })
+        .returning();
+
+      await tx.insert(logsSistema).values({
+        usuarioId: input.actorId,
+        rolEnMomento: input.actorRol,
+        nivel: 'INFO',
+        modulo: 'USUARIOS',
+        accion: 'ALTA_ALUMNO',
+        entidadAfectada: 'usuarios',
+        entidadId: usuarioCreado.id,
+        datosAnteriores: null,
+        datosNuevos: this.sanitizeUserForAudit(usuarioCreado),
+        detallesAdicionales:
+          'Alta directa de alumno (rol LECTOR, estado ACTIVO) y emisión de credencial digital QR.',
+      });
+
+      return {
+        usuario: usuarioCreado,
+        credencialQr: credencialEmitida,
+      };
+    });
+  }
+
+  async actualizarAlumnoEnTransaccion(
+    input: ActualizarAlumnoTxInput,
+  ): Promise<UsuarioRecord> {
+    return this.db.transaction(async (tx) => {
+      const now = new Date();
+
+      const [usuarioAnterior] = await tx
+        .select()
+        .from(usuarios)
+        .where(eq(usuarios.id, input.usuarioId))
+        .limit(1);
+
+      const [usuarioActualizado] = await tx
+        .update(usuarios)
+        .set({
+          ...input.cambios,
+          updatedAt: now,
+        })
+        .where(eq(usuarios.id, input.usuarioId))
+        .returning();
+
+      if (input.actualizarExpiracionCredencial) {
+        await tx
+          .update(credencialesQr)
+          .set({
+            fechaExpiracion: input.fechaExpiracionCredencial,
+            updatedAt: now,
+          })
+          .where(eq(credencialesQr.usuarioId, input.usuarioId));
+      }
+
+      await tx.insert(logsSistema).values({
+        usuarioId: input.actorId,
+        rolEnMomento: input.actorRol,
+        nivel: 'INFO',
+        modulo: 'USUARIOS',
+        accion: 'ACTUALIZAR_ALUMNO',
+        entidadAfectada: 'usuarios',
+        entidadId: input.usuarioId,
+        datosAnteriores: usuarioAnterior
+          ? this.sanitizeUserForAudit(usuarioAnterior)
+          : null,
+        datosNuevos: this.sanitizeUserForAudit(usuarioActualizado),
+        detallesAdicionales:
+          'Actualización de datos del alumno. El rol se mantiene fijo en LECTOR.',
+      });
+
+      return usuarioActualizado;
+    });
+  }
+
+  async regenerarCredencialEnTransaccion(
+    input: RegenerarCredencialTxInput,
+  ): Promise<CredencialQrRecord> {
+    return this.db.transaction(async (tx) => {
+      const now = new Date();
+
+      const [credencialAnterior] = await tx
+        .select()
+        .from(credencialesQr)
+        .where(eq(credencialesQr.usuarioId, input.usuarioId))
+        .limit(1);
+
+      const [credencialRegenerada] = await tx
+        .insert(credencialesQr)
+        .values({
+          usuarioId: input.usuarioId,
+          qrTokenHash: input.qrTokenHash,
+          estaActiva: true,
+          fechaEmision: now,
+          fechaExpiracion: credencialAnterior?.fechaExpiracion ?? null,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: credencialesQr.usuarioId,
+          set: {
+            qrTokenHash: input.qrTokenHash,
+            estaActiva: true,
+            fechaEmision: now,
+            updatedAt: now,
+          },
+        })
+        .returning();
+
+      await tx.insert(logsSistema).values({
+        usuarioId: input.actorId,
+        rolEnMomento: input.actorRol,
+        nivel: 'INFO',
+        modulo: 'USUARIOS',
+        accion: 'REGENERAR_QR',
+        entidadAfectada: 'credenciales_qr',
+        entidadId: credencialRegenerada.id,
+        datosAnteriores: credencialAnterior
+          ? {
+              credencialId: credencialAnterior.id,
+              estaActiva: credencialAnterior.estaActiva,
+              fechaEmision: credencialAnterior.fechaEmision,
+            }
+          : null,
+        datosNuevos: {
+          credencialId: credencialRegenerada.id,
+          estaActiva: credencialRegenerada.estaActiva,
+          fechaEmision: credencialRegenerada.fechaEmision,
+        },
+        detallesAdicionales:
+          'Regeneración del código QR: el token anterior quedó revocado y se emitió uno nuevo.',
+      });
+
+      return credencialRegenerada;
+    });
+  }
+
+  async bajaLogicaEnTransaccion(
+    input: BajaLogicaTxInput,
+  ): Promise<UsuarioRecord> {
+    return this.db.transaction(async (tx) => {
+      const now = new Date();
+
+      const [usuarioAnterior] = await tx
+        .select()
+        .from(usuarios)
+        .where(eq(usuarios.id, input.usuarioId))
+        .limit(1);
+
+      const [usuarioActualizado] = await tx
+        .update(usuarios)
+        .set({
+          estado: 'INACTIVO',
+          updatedAt: now,
+        })
+        .where(eq(usuarios.id, input.usuarioId))
+        .returning();
+
+      await tx
+        .update(credencialesQr)
+        .set({
+          estaActiva: false,
+          updatedAt: now,
+        })
+        .where(eq(credencialesQr.usuarioId, input.usuarioId));
+
+      await tx.insert(logsSistema).values({
+        usuarioId: input.actorId,
+        rolEnMomento: input.actorRol,
+        nivel: 'WARNING',
+        modulo: 'USUARIOS',
+        accion: 'BAJA_ALUMNO',
+        entidadAfectada: 'usuarios',
+        entidadId: input.usuarioId,
+        datosAnteriores: usuarioAnterior
+          ? this.sanitizeUserForAudit(usuarioAnterior)
+          : null,
+        datosNuevos: this.sanitizeUserForAudit(usuarioActualizado),
+        detallesAdicionales:
+          'Baja lógica del alumno: cuenta marcada INACTIVO y credencial QR deshabilitada.',
+      });
+
+      return usuarioActualizado;
+    });
+  }
+
+  async findKpis(): Promise<KpisUsuariosRow> {
+    const estadosPadron = notInArray(usuarios.estado, [
+      ...ESTADOS_FUERA_DEL_PADRON,
+    ]);
+    const condicionPadron = and(eq(usuarios.rol, 'LECTOR'), estadosPadron);
+
+    const [[totalRow], [moraRow], [credencialesRow]] = await Promise.all([
+      this.db
+        .select({
+          count: sql<number>`CAST(COUNT(${usuarios.id}) AS INTEGER)`,
+        })
+        .from(usuarios)
+        .where(condicionPadron),
+      this.db
+        .select({
+          count: sql<number>`CAST(COUNT(DISTINCT ${multas.usuarioId}) AS INTEGER)`,
+          monto: sql<string>`COALESCE(SUM(${multas.monto}), 0)`,
+        })
+        .from(multas)
+        .innerJoin(usuarios, eq(multas.usuarioId, usuarios.id))
+        .where(and(condicionPadron, eq(multas.estado, 'PENDIENTE'))),
+      this.db
+        .select({
+          count: sql<number>`CAST(COUNT(${credencialesQr.id}) AS INTEGER)`,
+        })
+        .from(credencialesQr)
+        .innerJoin(usuarios, eq(credencialesQr.usuarioId, usuarios.id))
+        .where(and(condicionPadron, eq(credencialesQr.estaActiva, true))),
+    ]);
+
+    return {
+      totalUsuarios: Number(totalRow?.count ?? 0),
+      conMora: Number(moraRow?.count ?? 0),
+      montoMoraTotal: Number(moraRow?.monto ?? 0),
+      credencialesEmitidas: Number(credencialesRow?.count ?? 0),
+    };
   }
 
   async findExpedienteCredencialByUsuarioId(
