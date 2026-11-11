@@ -1,0 +1,448 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { Test, type TestingModule } from '@nestjs/testing';
+import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
+import type {
+  CredencialQrRecord,
+  EjemplarRecord,
+  LibroRecord,
+  MultaRecord,
+  PrestamoRecord,
+  UsuarioRecord,
+} from '../../database/schema';
+import { PrestamosService } from './prestamos.service';
+import {
+  PrestamosRepository,
+  type PrestamoDetalladoRow,
+} from './repositories/prestamos.repository';
+
+describe('PrestamosService', () => {
+  let service: PrestamosService;
+  let repository: jest.Mocked<
+    Pick<
+      PrestamosRepository,
+      | 'marcarPrestamosVencidos'
+      | 'findByIdTransaccionLocal'
+      | 'findUsuarioByIdentifier'
+      | 'getEstadoCirculacionUsuario'
+      | 'getConfiguracionParametros'
+      | 'findEjemplarByIdentifier'
+      | 'crearPrestamoEnTransaccion'
+      | 'findDetailedById'
+      | 'devolverPrestamoEnTransaccion'
+      | 'renovarPrestamoEnTransaccion'
+      | 'findPaginated'
+      | 'findPrestamosByUsuario'
+      | 'findKpisCirculacion'
+    >
+  >;
+
+  const bibliotecarioActor: AuthenticatedUser = {
+    id: '11111111-1111-4111-8111-111111111111',
+    email: 'bibliotecario@bibliotk.utt.edu.mx',
+    matriculaOIdentificador: 'BIB-0001',
+    rol: 'BIBLIOTECARIO',
+  };
+
+  const lectorActor: AuthenticatedUser = {
+    id: '22222222-2222-4222-8222-222222222222',
+    email: 'lector@bibliotk.utt.edu.mx',
+    matriculaOIdentificador: '20260001',
+    rol: 'LECTOR',
+  };
+
+  const mockLector: UsuarioRecord = {
+    id: lectorActor.id,
+    matriculaOIdentificador: '20260001',
+    nombre: 'Carlos Eduardo',
+    apellidos: 'Ramírez Treviño',
+    email: 'lector@bibliotk.utt.edu.mx',
+    passwordHash: 'hash',
+    telefono: '8711000003',
+    fotografiaUrl: null,
+    carreraOArea: 'Ingeniería en Desarrollo y Gestión de Software',
+    rol: 'LECTOR',
+    estado: 'ACTIVO',
+    limiteLibros: 3,
+    diasPrestamo: 14,
+    aprobadoPorId: bibliotecarioActor.id,
+    fechaAprobacion: new Date('2026-10-01T12:00:00Z'),
+    motivoRechazoOSuspension: null,
+    ultimoAcceso: null,
+    createdAt: new Date('2026-10-01T12:00:00Z'),
+    updatedAt: new Date('2026-10-01T12:00:00Z'),
+  };
+
+  const mockCredencialQr: CredencialQrRecord = {
+    id: '33333333-3333-4333-8333-333333333333',
+    usuarioId: mockLector.id,
+    qrTokenHash: 'QR-BIBLIOTK-20260001',
+    estaActiva: true,
+    fechaEmision: new Date('2026-10-01T12:00:00Z'),
+    fechaExpiracion: new Date(Date.now() + 1000 * 60 * 60 * 24 * 180),
+    updatedAt: new Date('2026-10-01T12:00:00Z'),
+  };
+
+  const mockLibro: LibroRecord = {
+    id: '44444444-4444-4444-8444-444444444444',
+    isbn: '9780132350884',
+    titulo: 'Clean Code',
+    subtitulo: null,
+    editorial: 'Prentice Hall',
+    anioPublicacion: 2008,
+    edicion: '1ra Edición',
+    idioma: 'Español',
+    numeroPaginas: 464,
+    descripcion: null,
+    portadaUrl: 'https://covers.openlibrary.org/b/isbn/9780132350884-L.jpg',
+    formato: 'FISICO',
+    urlRecursoDigital: null,
+    categoriaId: 1,
+    extraidoDeApi: true,
+    registradoPorId: bibliotecarioActor.id,
+    createdAt: new Date('2026-10-01T12:00:00Z'),
+    updatedAt: new Date('2026-10-01T12:00:00Z'),
+  };
+
+  const mockEjemplar: EjemplarRecord = {
+    id: '55555555-5555-4555-8555-555555555555',
+    libroId: mockLibro.id,
+    codigoInventario: 'BTK-2026-CC0001',
+    signaturaTopografica: 'QA76.73.C153 M37',
+    pasillo: 'Pasillo A-1',
+    estante: 'Estante 2',
+    nivelRepisa: 'Nivel 1',
+    adquisicion: 'COMPRA',
+    fechaAdquisicion: '2026-10-01',
+    costoEstimado: '650.00',
+    donadorOProveedor: 'Prentice Hall',
+    estado: 'DISPONIBLE',
+    observacionesCondicion: null,
+    registradoPorId: bibliotecarioActor.id,
+    createdAt: new Date('2026-10-01T12:00:00Z'),
+    updatedAt: new Date('2026-10-01T12:00:00Z'),
+  };
+
+  const buildMockPrestamoRecord = (
+    overrides: Partial<PrestamoRecord> = {},
+  ): PrestamoRecord => ({
+    id: '66666666-6666-4666-8666-666666666666',
+    usuarioId: mockLector.id,
+    ejemplarId: mockEjemplar.id,
+    bibliotecarioSalidaId: bibliotecarioActor.id,
+    bibliotecarioRecepcionId: null,
+    fechaPrestamo: new Date(),
+    fechaLimite: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+    fechaDevolucionReal: null,
+    renovacionesUsadas: 0,
+    estado: 'ACTIVO',
+    devueltoConDanos: false,
+    notasDevolucion: null,
+    creadoOffline: false,
+    idTransaccionLocal: null,
+    fechaSincronizacion: null,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    ...overrides,
+  });
+
+  beforeEach(async () => {
+    repository = {
+      marcarPrestamosVencidos: jest.fn().mockResolvedValue(undefined),
+      findByIdTransaccionLocal: jest.fn().mockResolvedValue(undefined),
+      findUsuarioByIdentifier: jest.fn().mockResolvedValue({
+        usuario: mockLector,
+        credencialQr: mockCredencialQr,
+        resueltoPorQr: true,
+      }),
+      getEstadoCirculacionUsuario: jest.fn().mockResolvedValue({
+        prestamosVigentesCount: 1,
+        prestamosVencidosCount: 0,
+        multasPendientesCount: 0,
+        montoMultasPendientes: 0,
+      }),
+      getConfiguracionParametros: jest.fn().mockResolvedValue({
+        montoMultaDiaria: 15,
+        diasPrestamoDefault: 14,
+        maxLibrosDefault: 3,
+        maxRenovaciones: 2,
+      }),
+      findEjemplarByIdentifier: jest.fn().mockResolvedValue({
+        ejemplar: mockEjemplar,
+        libro: mockLibro,
+        autor: 'Robert C. Martin',
+      }),
+      crearPrestamoEnTransaccion: jest
+        .fn()
+        .mockImplementation(() => Promise.resolve(buildMockPrestamoRecord())),
+      findDetailedById: jest.fn(),
+      devolverPrestamoEnTransaccion: jest.fn(),
+      renovarPrestamoEnTransaccion: jest.fn(),
+      findPaginated: jest.fn(),
+      findPrestamosByUsuario: jest.fn(),
+      findKpisCirculacion: jest.fn(),
+    };
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        PrestamosService,
+        { provide: PrestamosRepository, useValue: repository },
+      ],
+    }).compile();
+
+    service = module.get<PrestamosService>(PrestamosService);
+  });
+
+  describe('registrarPrestamo (RF-08)', () => {
+    it('debe registrar un préstamo exitosamente vinculando QR/matrícula y código de ejemplar', async () => {
+      const result = await service.registrarPrestamo(
+        {
+          identificadorUsuario: 'QR-BIBLIOTK-20260001',
+          identificadorEjemplar: 'BTK-2026-CC0001',
+        },
+        bibliotecarioActor,
+      );
+
+      expect(result.estado).toBe('ACTIVO');
+      expect(result.ejemplar.estado).toBe('PRESTADO');
+      expect(result.lector.matriculaOIdentificador).toBe('20260001');
+      expect(repository.crearPrestamoEnTransaccion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          usuarioId: mockLector.id,
+          ejemplarId: mockEjemplar.id,
+          bibliotecarioSalidaId: bibliotecarioActor.id,
+        }),
+      );
+    });
+
+    it('debe rechazar con ForbiddenException si el lector presenta multas pendientes', async () => {
+      repository.getEstadoCirculacionUsuario.mockResolvedValueOnce({
+        prestamosVigentesCount: 1,
+        prestamosVencidosCount: 0,
+        multasPendientesCount: 1,
+        montoMultasPendientes: 45,
+      });
+
+      await expect(
+        service.registrarPrestamo(
+          {
+            identificadorUsuario: '20260001',
+            identificadorEjemplar: 'BTK-2026-CC0001',
+          },
+          bibliotecarioActor,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('debe rechazar con ConflictException si el lector alcanzó su límite de libros', async () => {
+      repository.getEstadoCirculacionUsuario.mockResolvedValueOnce({
+        prestamosVigentesCount: 3,
+        prestamosVencidosCount: 0,
+        multasPendientesCount: 0,
+        montoMultasPendientes: 0,
+      });
+
+      await expect(
+        service.registrarPrestamo(
+          {
+            identificadorUsuario: '20260001',
+            identificadorEjemplar: 'BTK-2026-CC0001',
+          },
+          bibliotecarioActor,
+        ),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('debe rechazar con ConflictException si el ejemplar no está DISPONIBLE', async () => {
+      repository.findEjemplarByIdentifier.mockResolvedValueOnce({
+        ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
+        libro: mockLibro,
+        autor: 'Robert C. Martin',
+      });
+
+      await expect(
+        service.registrarPrestamo(
+          {
+            identificadorUsuario: '20260001',
+            identificadorEjemplar: 'BTK-2026-CC0001',
+          },
+          bibliotecarioActor,
+        ),
+      ).rejects.toThrow(ConflictException);
+    });
+  });
+
+  describe('registrarDevolucionPorId (RF-09, RF-14)', () => {
+    it('debe procesar devolución en tiempo sin daños y dejar el ejemplar DISPONIBLE sin multas', async () => {
+      const prestamoRow: PrestamoDetalladoRow = {
+        prestamo: buildMockPrestamoRecord(),
+        lector: mockLector,
+        ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
+        libro: mockLibro,
+        autor: 'Robert C. Martin',
+      };
+      repository.findDetailedById.mockResolvedValueOnce(prestamoRow);
+      repository.devolverPrestamoEnTransaccion.mockResolvedValueOnce({
+        prestamo: {
+          ...prestamoRow.prestamo,
+          estado: 'DEVUELTO',
+          fechaDevolucionReal: new Date(),
+        },
+        multasGeneradas: [],
+      });
+
+      const result = await service.registrarDevolucionPorId(
+        prestamoRow.prestamo.id,
+        { devueltoConDanos: false },
+        bibliotecarioActor,
+      );
+
+      expect(result.prestamo.estado).toBe('DEVUELTO');
+      expect(result.prestamo.ejemplar.estado).toBe('DISPONIBLE');
+      expect(result.multasGeneradas).toHaveLength(0);
+    });
+
+    it('debe generar multa automática por retraso (RF-14) cuando se devuelve después de fechaLimite', async () => {
+      const haceTresDias = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+      const prestamoVencido = buildMockPrestamoRecord({
+        estado: 'VENCIDO',
+        fechaLimite: haceTresDias,
+      });
+
+      repository.findDetailedById.mockResolvedValueOnce({
+        prestamo: prestamoVencido,
+        lector: mockLector,
+        ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
+        libro: mockLibro,
+        autor: 'Robert C. Martin',
+      });
+
+      const multaGenerada: MultaRecord = {
+        id: '77777777-7777-4777-8777-777777777777',
+        prestamoId: prestamoVencido.id,
+        usuarioId: mockLector.id,
+        motivo: 'RETRASO',
+        diasRetraso: 3,
+        monto: '45.00',
+        estado: 'PENDIENTE',
+        gestionadaPorId: null,
+        folioReciboEfectivo: null,
+        justificacionCondonacion: null,
+        fechaResolucion: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+
+      repository.devolverPrestamoEnTransaccion.mockResolvedValueOnce({
+        prestamo: {
+          ...prestamoVencido,
+          estado: 'DEVUELTO',
+          fechaDevolucionReal: new Date(),
+        },
+        multasGeneradas: [multaGenerada],
+      });
+
+      const result = await service.registrarDevolucionPorId(
+        prestamoVencido.id,
+        { devueltoConDanos: false },
+        bibliotecarioActor,
+      );
+
+      expect(repository.devolverPrestamoEnTransaccion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          multasACrear: [
+            expect.objectContaining({
+              motivo: 'RETRASO',
+              monto: '45.00',
+            }),
+          ],
+        }),
+      );
+      expect(result.multasGeneradas).toHaveLength(1);
+      expect(result.multasGeneradas[0].monto).toBe(45);
+    });
+
+    it('debe exigir notasDevolucion si se marca devueltoConDanos = true', async () => {
+      repository.findDetailedById.mockResolvedValueOnce({
+        prestamo: buildMockPrestamoRecord(),
+        lector: mockLector,
+        ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
+        libro: mockLibro,
+        autor: 'Robert C. Martin',
+      });
+
+      await expect(
+        service.registrarDevolucionPorId(
+          '66666666-6666-4666-8666-666666666666',
+          { devueltoConDanos: true },
+          bibliotecarioActor,
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('renovarPrestamo (RF-10)', () => {
+    it('debe extender fechaLimite e incrementar renovacionesUsadas cuando está en tiempo', async () => {
+      const prestamoInicial = buildMockPrestamoRecord({
+        renovacionesUsadas: 0,
+      });
+
+      repository.findDetailedById.mockResolvedValueOnce({
+        prestamo: prestamoInicial,
+        lector: mockLector,
+        ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
+        libro: mockLibro,
+        autor: 'Robert C. Martin',
+      });
+
+      repository.renovarPrestamoEnTransaccion.mockImplementationOnce((input) =>
+        Promise.resolve({
+          ...prestamoInicial,
+          fechaLimite: input.nuevaFechaLimite,
+          renovacionesUsadas: input.nuevasRenovacionesUsadas,
+        }),
+      );
+
+      const result = await service.renovarPrestamo(
+        prestamoInicial.id,
+        lectorActor,
+      );
+
+      expect(result.renovacionesUsadas).toBe(1);
+      expect(result.renovacionesDisponibles).toBe(1);
+    });
+
+    it('debe rechazar con ConflictException cuando ya alcanzó MAX_RENOVACIONES', async () => {
+      const prestamoAgotado = buildMockPrestamoRecord({
+        renovacionesUsadas: 2,
+      });
+
+      repository.findDetailedById.mockResolvedValueOnce({
+        prestamo: prestamoAgotado,
+        lector: mockLector,
+        ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
+        libro: mockLibro,
+        autor: 'Robert C. Martin',
+      });
+
+      await expect(
+        service.renovarPrestamo(prestamoAgotado.id, lectorActor),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('debe lanzar NotFoundException si el préstamo no existe', async () => {
+      repository.findDetailedById.mockResolvedValueOnce(undefined);
+
+      await expect(
+        service.renovarPrestamo(
+          '99999999-9999-4999-8999-999999999999',
+          lectorActor,
+        ),
+      ).rejects.toThrow(NotFoundException);
+    });
+  });
+});
