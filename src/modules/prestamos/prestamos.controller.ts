@@ -1,0 +1,273 @@
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiBadRequestResponse,
+  ApiBearerAuth,
+  ApiConflictResponse,
+  ApiCreatedResponse,
+  ApiForbiddenResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+  ApiUnauthorizedResponse,
+} from '@nestjs/swagger';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../../auth/guards/roles.guard';
+import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
+import { CrearPrestamoDto } from './dto/crear-prestamo.dto';
+import { FiltroPrestamosDto } from './dto/filtro-prestamos.dto';
+import {
+  KpisCirculacionDto,
+  PaginatedPrestamosResponseDto,
+  PanelLectorPrestamosDto,
+  PrestamoDetalladoDto,
+  ResultadoDevolucionDto,
+} from './dto/prestamos-response.dto';
+import {
+  PrestamoIdParamDto,
+  RegistrarDevolucionDto,
+} from './dto/registrar-devolucion.dto';
+import { PrestamosService } from './prestamos.service';
+
+const ROLES_PERSONAL_BIBLIOTECA = ['ADMIN', 'BIBLIOTECARIO'] as const;
+const ROLES_TODOS_AUTENTICADOS = ['ADMIN', 'BIBLIOTECARIO', 'LECTOR'] as const;
+
+@ApiTags('Prestamos')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Controller('prestamos')
+export class PrestamosController {
+  constructor(private readonly prestamosService: PrestamosService) {}
+
+  /**
+   * Registra una nueva salida de material (préstamo) vinculando al lector con el ejemplar físico (RF-08).
+   */
+  @Post()
+  @Roles(...ROLES_TODOS_AUTENTICADOS)
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    operationId: 'registrarPrestamo',
+    summary: 'Registrar salida de material (préstamo)',
+    description:
+      'Registra un préstamo activo vinculando el token QR, matrícula o UUID del lector con el código de inventario, ISBN o UUID del ejemplar físico.',
+  })
+  @ApiCreatedResponse({
+    description: 'Préstamo registrado exitosamente.',
+    type: PrestamoDetalladoDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'Datos de entrada inválidos.',
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
+  @ApiForbiddenResponse({
+    description:
+      'Cuenta no activa, credencial QR inválida/expirada, o lector con multas/vencidos pendientes.',
+  })
+  @ApiNotFoundResponse({
+    description: 'Lector o ejemplar no encontrado.',
+  })
+  @ApiConflictResponse({
+    description:
+      'El ejemplar no está disponible, el lector alcanzó su límite de préstamos o la transacción offline ya fue sincronizada.',
+  })
+  async registrarPrestamo(
+    @Body() dto: CrearPrestamoDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<PrestamoDetalladoDto> {
+    return this.prestamosService.registrarPrestamo(dto, actor);
+  }
+
+  /**
+   * Obtiene el panel de control del lector autenticado con sus préstamos activos e historial de lectura (RF-10).
+   */
+  @Get('mis-prestamos')
+  @Roles(...ROLES_TODOS_AUTENTICADOS)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'obtenerMisPrestamos',
+    summary: 'Obtener préstamos activos e historial del lector autenticado',
+    description:
+      'Devuelve el resumen de cupo, préstamos en curso (con días restantes y renovaciones disponibles) y el historial de lecturas devueltas.',
+  })
+  @ApiOkResponse({
+    description: 'Panel de préstamos e historial del lector.',
+    type: PanelLectorPrestamosDto,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
+  async obtenerMisPrestamos(
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<PanelLectorPrestamosDto> {
+    return this.prestamosService.obtenerPanelLector(actor.id);
+  }
+
+  /**
+   * Obtiene los indicadores clave de rendimiento (KPIs) de circulación para el mostrador administrativo.
+   */
+  @Get('kpis')
+  @Roles(...ROLES_PERSONAL_BIBLIOTECA)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'obtenerKpisCirculacion',
+    summary: 'Obtener KPIs operativos de préstamos y devoluciones',
+    description:
+      'Devuelve el conteo en tiempo real de préstamos activos, por vencer hoy, vencidos, salidas del día y devoluciones del día.',
+  })
+  @ApiOkResponse({
+    description: 'Métricas operativas de circulación.',
+    type: KpisCirculacionDto,
+  })
+  @ApiForbiddenResponse({
+    description: 'Sin privilegios para consultar métricas administrativas.',
+  })
+  async obtenerKpis(): Promise<KpisCirculacionDto> {
+    return this.prestamosService.obtenerKpis();
+  }
+
+  /**
+   * Consulta el listado paginado de préstamos y devoluciones con filtros operativos.
+   */
+  @Get()
+  @Roles(...ROLES_PERSONAL_BIBLIOTECA)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'listarPrestamos',
+    summary: 'Listar préstamos y devoluciones paginados',
+    description:
+      'Permite al personal de biblioteca filtrar los préstamos por estado, lector, vencimientos o término de búsqueda (matrícula, nombre, código de inventario, título o ISBN).',
+  })
+  @ApiOkResponse({
+    description: 'Listado paginado de préstamos.',
+    type: PaginatedPrestamosResponseDto,
+  })
+  @ApiForbiddenResponse({
+    description:
+      'Sin privilegios para consultar el listado general de préstamos.',
+  })
+  async listarPrestamos(
+    @Query() filtro: FiltroPrestamosDto,
+  ): Promise<PaginatedPrestamosResponseDto> {
+    return this.prestamosService.listarPrestamos(filtro);
+  }
+
+  /**
+   * Obtiene el detalle completo de un préstamo específico por su ID.
+   */
+  @Get(':id')
+  @Roles(...ROLES_TODOS_AUTENTICADOS)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'obtenerPrestamoPorId',
+    summary: 'Obtener detalle de un préstamo por ID',
+    description:
+      'Devuelve la información detallada del préstamo, lector y ejemplar para visualización o generación de comprobante digital.',
+  })
+  @ApiOkResponse({
+    description: 'Detalle del préstamo.',
+    type: PrestamoDetalladoDto,
+  })
+  @ApiForbiddenResponse({
+    description: 'Sin permisos para consultar un préstamo de otro usuario.',
+  })
+  @ApiNotFoundResponse({
+    description: 'Préstamo no encontrado.',
+  })
+  async obtenerPrestamoPorId(
+    @Param() params: PrestamoIdParamDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<PrestamoDetalladoDto> {
+    return this.prestamosService.obtenerPrestamoPorId(params.id, actor);
+  }
+
+  /**
+   * Registra la devolución manual de un préstamo tras la inspección física del ejemplar por el bibliotecario (RF-09, RF-14, RNF-06).
+   */
+  @Post(':id/devolver')
+  @Roles(...ROLES_PERSONAL_BIBLIOTECA)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'registrarDevolucionPorId',
+    summary: 'Registrar devolución manual con inspección física',
+    description:
+      'Procesa la devolución manual de un ejemplar en mostrador, actualiza su disponibilidad física (DISPONIBLE o EN_REPARACION) y genera automáticamente las multas por retraso o daño si corresponden.',
+  })
+  @ApiOkResponse({
+    description: 'Devolución manual registrada exitosamente.',
+    type: ResultadoDevolucionDto,
+  })
+  @ApiBadRequestResponse({
+    description:
+      'Datos inválidos o falta la nota obligatoria al reportar daños físicos.',
+  })
+  @ApiForbiddenResponse({
+    description:
+      'Solo el personal de biblioteca puede procesar devoluciones manuales.',
+  })
+  @ApiNotFoundResponse({
+    description: 'Préstamo no encontrado.',
+  })
+  @ApiConflictResponse({
+    description: 'El préstamo ya fue devuelto anteriormente.',
+  })
+  async registrarDevolucionPorId(
+    @Param() params: PrestamoIdParamDto,
+    @Body() dto: RegistrarDevolucionDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<ResultadoDevolucionDto> {
+    return this.prestamosService.registrarDevolucionPorId(
+      params.id,
+      dto,
+      actor,
+    );
+  }
+
+  /**
+   * Renueva el plazo de entrega de un préstamo activo si cuenta con renovaciones disponibles.
+   */
+  @Patch(':id/renovar')
+  @Roles(...ROLES_TODOS_AUTENTICADOS)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'renovarPrestamo',
+    summary: 'Renovar plazo de un préstamo activo',
+    description:
+      'Extiende la fecha límite de entrega de un préstamo activo sumando los días autorizados del lector, siempre que no esté vencido ni supere el máximo de renovaciones.',
+  })
+  @ApiOkResponse({
+    description: 'Préstamo renovado exitosamente.',
+    type: PrestamoDetalladoDto,
+  })
+  @ApiForbiddenResponse({
+    description:
+      'Sin permisos para renovar este préstamo o el lector presenta multas pendientes.',
+  })
+  @ApiNotFoundResponse({
+    description: 'Préstamo no encontrado.',
+  })
+  @ApiConflictResponse({
+    description:
+      'El préstamo no está activo, ya venció o alcanzó el límite máximo de renovaciones.',
+  })
+  async renovarPrestamo(
+    @Param() params: PrestamoIdParamDto,
+    @CurrentUser() actor: AuthenticatedUser,
+  ): Promise<PrestamoDetalladoDto> {
+    return this.prestamosService.renovarPrestamo(params.id, actor);
+  }
+}

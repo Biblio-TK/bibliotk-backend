@@ -1,3 +1,4 @@
+import { relations } from 'drizzle-orm';
 import {
   boolean,
   integer,
@@ -7,6 +8,7 @@ import {
   text,
   timestamp,
   uuid,
+  varchar,
 } from 'drizzle-orm/pg-core';
 import { ejemplares } from './books.schema';
 import { usuarios } from './usuarios.schema';
@@ -100,7 +102,56 @@ export const multas = pgTable('multas', {
     .defaultNow(),
 });
 
+export const configuracionSistema = pgTable('configuracion_sistema', {
+  clave: varchar('clave', { length: 60 }).primaryKey(),
+  valor: varchar('valor', { length: 255 }).notNull(),
+  tipoDato: varchar('tipo_dato', { length: 20 }).notNull().default('NUMBER'),
+  descripcion: text('descripcion').notNull(),
+  actualizadoPorId: uuid('actualizado_por_id').references(() => usuarios.id, {
+    onDelete: 'set null',
+  }),
+  updatedAt: timestamp('updated_at', { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+export const prestamosRelations = relations(prestamos, ({ one, many }) => ({
+  usuario: one(usuarios, {
+    fields: [prestamos.usuarioId],
+    references: [usuarios.id],
+    relationName: 'prestamo_lector',
+  }),
+  ejemplar: one(ejemplares, {
+    fields: [prestamos.ejemplarId],
+    references: [ejemplares.id],
+  }),
+  bibliotecarioSalida: one(usuarios, {
+    fields: [prestamos.bibliotecarioSalidaId],
+    references: [usuarios.id],
+    relationName: 'prestamo_bibliotecario_salida',
+  }),
+  bibliotecarioRecepcion: one(usuarios, {
+    fields: [prestamos.bibliotecarioRecepcionId],
+    references: [usuarios.id],
+    relationName: 'prestamo_bibliotecario_recepcion',
+  }),
+  multas: many(multas),
+}));
+
+export const multasRelations = relations(multas, ({ one }) => ({
+  prestamo: one(prestamos, {
+    fields: [multas.prestamoId],
+    references: [prestamos.id],
+  }),
+  usuario: one(usuarios, {
+    fields: [multas.usuarioId],
+    references: [usuarios.id],
+  }),
+}));
+
 export type PrestamoRecord = typeof prestamos.$inferSelect;
 export type NuevoPrestamoRecord = typeof prestamos.$inferInsert;
 export type MultaRecord = typeof multas.$inferSelect;
 export type NuevaMultaRecord = typeof multas.$inferInsert;
+export type ConfiguracionSistemaRecord =
+  typeof configuracionSistema.$inferSelect;
