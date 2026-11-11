@@ -6,6 +6,7 @@ import { AuthModule } from './auth/auth.module';
 import { validate } from './config/env.validation';
 import { DatabaseModule } from './database/database.module';
 import { BooksModule } from './modules/books/books.module';
+import { PrestamosModule } from './modules/prestamos/prestamos.module';
 import { UsuariosModule } from './modules/usuarios/usuarios.module';
 import { UsersModule } from './users/users.module';
 
@@ -20,6 +21,7 @@ import { UsersModule } from './users/users.module';
     AuthModule,
     BooksModule,
     UsuariosModule,
+    PrestamosModule,
   ],
   controllers: [AppController],
   providers: [AppService],
