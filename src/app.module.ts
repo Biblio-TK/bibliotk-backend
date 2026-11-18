@@ -5,7 +5,9 @@ import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
 import { validate } from './config/env.validation';
 import { DatabaseModule } from './database/database.module';
+import { AuditoriaModule } from './modules/auditoria/auditoria.module';
 import { BooksModule } from './modules/books/books.module';
+import { MultasModule } from './modules/multas/multas.module';
 import { PrestamosModule } from './modules/prestamos/prestamos.module';
 import { UsuariosModule } from './modules/usuarios/usuarios.module';
 import { UsersModule } from './users/users.module';
@@ -22,6 +24,8 @@ import { UsersModule } from './users/users.module';
     BooksModule,
     UsuariosModule,
     PrestamosModule,
+    AuditoriaModule,
+    MultasModule,
   ],
   controllers: [AppController],
   providers: [AppService],

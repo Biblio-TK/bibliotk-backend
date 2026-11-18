@@ -1,0 +1,316 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+} from '@nestjs/common';
+import { Test, type TestingModule } from '@nestjs/testing';
+import { MultasService } from './multas.service';
+import {
+  MultasRepository,
+  type MultaDetalladaRow,
+  type PagarMultaEfectivoTxInput,
+} from './repositories/multas.repository';
+
+describe('MultasService', () => {
+  let service: MultasService;
+  let obtenerParametroConfiguracionMock: jest.Mock;
+  let findPrestamosVencidosSinDevolverMock: jest.Mock;
+  let sincronizarRetrasosEnTransaccionMock: jest.Mock;
+  let findPrestamoConEjemplarMock: jest.Mock;
+  let registrarSancionMaterialEnTransaccionMock: jest.Mock;
+  let findMultaByIdMock: jest.Mock;
+  let pagarMultaEfectivoEnTransaccionMock: jest.Mock;
+  let condonarMultaEnTransaccionMock: jest.Mock;
+  let findMultaDetalladaByIdMock: jest.Mock;
+  let existeUsuarioMock: jest.Mock;
+  let findMultasByUsuarioMock: jest.Mock;
+
+  const mockMultaRow: MultaDetalladaRow = {
+    multa: {
+      id: '880e8400-e29b-41d4-a716-446655440003',
+      prestamoId: '770e8400-e29b-41d4-a716-446655440002',
+      usuarioId: '550e8400-e29b-41d4-a716-446655440000',
+      motivo: 'RETRASO',
+      diasRetraso: 3,
+      monto: '45.00',
+      estado: 'PENDIENTE',
+      gestionadaPorId: null,
+      folioReciboEfectivo: null,
+      justificacionCondonacion: null,
+      fechaResolucion: null,
+      createdAt: new Date('2026-11-17T10:00:00.000Z'),
+      updatedAt: new Date('2026-11-17T10:00:00.000Z'),
+    },
+    lector: {
+      id: '550e8400-e29b-41d4-a716-446655440000',
+      nombre: 'Carlos',
+      apellidos: 'Ramírez',
+      matriculaOIdentificador: '20260001',
+      email: 'lector@bibliotk.edu.mx',
+    },
+    prestamo: {
+      id: '770e8400-e29b-41d4-a716-446655440002',
+      estado: 'VENCIDO',
+      fechaPrestamo: new Date('2026-11-01T10:00:00.000Z'),
+      fechaLimite: new Date('2026-11-14T10:00:00.000Z'),
+      fechaDevolucionReal: null,
+    },
+    material: {
+      ejemplarId: '660e8400-e29b-41d4-a716-446655440001',
+      codigoInventario: 'BTK-2026-CC0001',
+      signaturaTopografica: 'GENERAL',
+      libroId: '990e8400-e29b-41d4-a716-446655440004',
+      titulo: 'Clean Code',
+      isbn: '9780132350884',
+    },
+  };
+
+  beforeEach(async () => {
+    obtenerParametroConfiguracionMock = jest.fn();
+    findPrestamosVencidosSinDevolverMock = jest.fn();
+    sincronizarRetrasosEnTransaccionMock = jest.fn();
+    findPrestamoConEjemplarMock = jest.fn();
+    registrarSancionMaterialEnTransaccionMock = jest.fn();
+    findMultaByIdMock = jest.fn();
+    pagarMultaEfectivoEnTransaccionMock = jest.fn();
+    condonarMultaEnTransaccionMock = jest.fn();
+    findMultaDetalladaByIdMock = jest.fn();
+    existeUsuarioMock = jest.fn();
+    findMultasByUsuarioMock = jest.fn();
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        MultasService,
+        {
+          provide: MultasRepository,
+          useValue: {
+            obtenerParametroConfiguracion: obtenerParametroConfiguracionMock,
+            listarConfiguracionesPermitidas: jest.fn(),
+            findPrestamosVencidosSinDevolver:
+              findPrestamosVencidosSinDevolverMock,
+            sincronizarRetrasosEnTransaccion:
+              sincronizarRetrasosEnTransaccionMock,
+            findPrestamoConEjemplar: findPrestamoConEjemplarMock,
+            registrarSancionMaterialEnTransaccion:
+              registrarSancionMaterialEnTransaccionMock,
+            findMultaById: findMultaByIdMock,
+            pagarMultaEfectivoEnTransaccion:
+              pagarMultaEfectivoEnTransaccionMock,
+            condonarMultaEnTransaccion: condonarMultaEnTransaccionMock,
+            findMultaDetalladaById: findMultaDetalladaByIdMock,
+            findPaginated: jest.fn(),
+            existeUsuario: existeUsuarioMock,
+            findMultasByUsuario: findMultasByUsuarioMock,
+            actualizarConfiguracionEnTransaccion: jest.fn(),
+          },
+        },
+      ],
+    }).compile();
+
+    service = module.get<MultasService>(MultasService);
+  });
+
+  afterEach(() => {
+    service.onModuleDestroy();
+  });
+
+  it('debe sincronizar préstamos vencidos calculando días de retraso y tarifa de configuracion_sistema (RF-14)', async () => {
+    obtenerParametroConfiguracionMock.mockResolvedValue({
+      clave: 'MONTO_MULTA_DIARIA',
+      valor: '20.00',
+      tipoDato: 'NUMBER',
+      descripcion: 'Tarifa diaria',
+      actualizadoPorId: null,
+      updatedAt: new Date(),
+    });
+
+    const haceDosDias = new Date(Date.now() - 2 * 86_400_000);
+    findPrestamosVencidosSinDevolverMock.mockResolvedValue([
+      {
+        id: '770e8400-e29b-41d4-a716-446655440002',
+        usuarioId: '550e8400-e29b-41d4-a716-446655440000',
+        ejemplarId: '660e8400-e29b-41d4-a716-446655440001',
+        bibliotecarioSalidaId: null,
+        bibliotecarioRecepcionId: null,
+        fechaPrestamo: new Date(Date.now() - 16 * 86_400_000),
+        fechaLimite: haceDosDias,
+        fechaDevolucionReal: null,
+        renovacionesUsadas: 0,
+        estado: 'ACTIVO',
+        devueltoConDanos: false,
+        notasDevolucion: null,
+        creadoOffline: false,
+        idTransaccionLocal: null,
+        fechaSincronizacion: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    ]);
+
+    sincronizarRetrasosEnTransaccionMock.mockResolvedValue({
+      prestamosMarcadosVencidos: 1,
+      multasCreadas: 1,
+      multasActualizadas: 0,
+    });
+
+    const res = await service.sincronizarRetrasos();
+    expect(res.tarifaDiariaAplicada).toBe(20);
+    expect(res.prestamosVencidosProcesados).toBe(1);
+    expect(res.multasCreadas).toBe(1);
+  });
+
+  it('debe usar costo_estimado del ejemplar cuando se registra PERDIDA_MATERIAL sin monto explícito (RF-15)', async () => {
+    findPrestamoConEjemplarMock.mockResolvedValue({
+      prestamo: {
+        id: '770e8400-e29b-41d4-a716-446655440002',
+        usuarioId: '550e8400-e29b-41d4-a716-446655440000',
+        ejemplarId: '660e8400-e29b-41d4-a716-446655440001',
+        bibliotecarioSalidaId: null,
+        bibliotecarioRecepcionId: null,
+        fechaPrestamo: new Date(),
+        fechaLimite: new Date(),
+        fechaDevolucionReal: null,
+        renovacionesUsadas: 0,
+        estado: 'ACTIVO',
+        devueltoConDanos: false,
+        notasDevolucion: null,
+        creadoOffline: false,
+        idTransaccionLocal: null,
+        fechaSincronizacion: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      ejemplar: {
+        id: '660e8400-e29b-41d4-a716-446655440001',
+        libroId: '990e8400-e29b-41d4-a716-446655440004',
+        codigoInventario: 'BTK-2026-CC0001',
+        signaturaTopografica: 'GENERAL',
+        pasillo: 'A1',
+        estante: 'E1',
+        nivelRepisa: null,
+        adquisicion: 'COMPRA',
+        fechaAdquisicion: '2026-01-01',
+        costoEstimado: '450.00',
+        donadorOProveedor: null,
+        estado: 'PRESTADO',
+        observacionesCondicion: null,
+        registradoPorId: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    registrarSancionMaterialEnTransaccionMock.mockResolvedValue({
+      ...mockMultaRow.multa,
+      motivo: 'PERDIDA_MATERIAL',
+      monto: '450.00',
+    });
+    findMultaDetalladaByIdMock.mockResolvedValue({
+      ...mockMultaRow,
+      multa: {
+        ...mockMultaRow.multa,
+        motivo: 'PERDIDA_MATERIAL',
+        monto: '450.00',
+      },
+    });
+
+    const result = await service.registrarSancionMaterial({
+      prestamoId: '770e8400-e29b-41d4-a716-446655440002',
+      motivo: 'PERDIDA_MATERIAL',
+      gestionadaPorId: '660e8400-e29b-41d4-a716-446655440009',
+    });
+
+    expect(registrarSancionMaterialEnTransaccionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        motivo: 'PERDIDA_MATERIAL',
+        monto: '450.00',
+      }),
+    );
+    expect(result.monto).toBe(450);
+  });
+
+  it('debe autogenerar folio EFEC-2026-XXXXXX al pagar en efectivo y rechazar multas no pendientes (RF-16, RNF-05)', async () => {
+    findMultaByIdMock.mockResolvedValueOnce(mockMultaRow.multa);
+    pagarMultaEfectivoEnTransaccionMock.mockResolvedValueOnce({
+      ...mockMultaRow.multa,
+      estado: 'PAGADA_EFECTIVO',
+      folioReciboEfectivo: 'EFEC-2026-123456',
+    });
+    findMultaDetalladaByIdMock.mockResolvedValueOnce({
+      ...mockMultaRow,
+      multa: {
+        ...mockMultaRow.multa,
+        estado: 'PAGADA_EFECTIVO',
+        folioReciboEfectivo: 'EFEC-2026-123456',
+      },
+    });
+
+    const pagada = await service.pagarMultaEfectivo(mockMultaRow.multa.id, {
+      gestionadaPorId: '660e8400-e29b-41d4-a716-446655440009',
+    });
+
+    expect(pagada.estado).toBe('PAGADA_EFECTIVO');
+    const llamadaPago = (
+      pagarMultaEfectivoEnTransaccionMock.mock
+        .calls as PagarMultaEfectivoTxInput[][]
+    )[0]?.[0];
+    expect(llamadaPago?.folioReciboEfectivo).toMatch(/^EFEC-\d{4}-\d{6}$/);
+
+    findMultaByIdMock.mockResolvedValueOnce({
+      ...mockMultaRow.multa,
+      estado: 'PAGADA_EFECTIVO',
+    });
+
+    await expect(
+      service.pagarMultaEfectivo(mockMultaRow.multa.id, {
+        gestionadaPorId: '660e8400-e29b-41d4-a716-446655440009',
+      }),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('debe impedir que un LECTOR consulte multas de otro usuario y calcular tieneBloqueoPorAdeudo', async () => {
+    await expect(
+      service.obtenerAdeudosPorUsuario('550e8400-e29b-41d4-a716-446655440000', {
+        usuarioId: '111e8400-e29b-41d4-a716-446655440099',
+        rolEnMomento: 'LECTOR',
+      }),
+    ).rejects.toThrow(ForbiddenException);
+
+    existeUsuarioMock.mockResolvedValue(true);
+    findMultasByUsuarioMock.mockResolvedValue([mockMultaRow]);
+
+    const resumen = await service.obtenerAdeudosPorUsuario(
+      '550e8400-e29b-41d4-a716-446655440000',
+      {
+        usuarioId: '550e8400-e29b-41d4-a716-446655440000',
+        rolEnMomento: 'LECTOR',
+      },
+    );
+
+    expect(resumen.tieneBloqueoPorAdeudo).toBe(true);
+    expect(resumen.montoTotalPendiente).toBe(45);
+  });
+
+  it('debe rechazar claves fuera de la lista blanca o valores inválidos en actualizarConfiguracion', async () => {
+    await expect(
+      service.actualizarConfiguracion('DATABASE_URL', {
+        valor: 'postgres://hacked',
+      }),
+    ).rejects.toThrow(BadRequestException);
+
+    obtenerParametroConfiguracionMock.mockResolvedValue({
+      clave: 'MONTO_MULTA_DIARIA',
+      valor: '15.00',
+      tipoDato: 'NUMBER',
+      descripcion: 'Tarifa diaria',
+      actualizadoPorId: null,
+      updatedAt: new Date(),
+    });
+
+    await expect(
+      service.actualizarConfiguracion('MONTO_MULTA_DIARIA', {
+        valor: 'no-es-numero',
+      }),
+    ).rejects.toThrow(BadRequestException);
+  });
+});
