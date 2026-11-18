@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import * as bcrypt from 'bcrypt';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import * as fs from 'node:fs';
@@ -16,6 +17,36 @@ import {
   type EstadoEjemplar,
   type TipoAdquisicion,
 } from './schema/books.schema';
+import { prestamos } from './schema/circulacion.schema';
+import {
+  configuracionSistema,
+  type TipoDatoConfiguracion,
+} from './schema/multas-auditoria.schema';
+import {
+  credencialesQr,
+  usuarios,
+  type EstadoCuenta,
+  type RolUsuario,
+} from './schema/usuarios.schema';
+
+interface SeedUserDefinition {
+  matriculaOIdentificador: string;
+  nombre: string;
+  apellidos: string;
+  email: string;
+  plainPassword: string;
+  rol: RolUsuario;
+  estado: EstadoCuenta;
+  carreraOArea: string;
+  qrTokenHash: string;
+}
+
+interface SeedConfigDefinition {
+  clave: string;
+  valor: string;
+  tipoDato: TipoDatoConfiguracion;
+  descripcion: string;
+}
 
 interface SeedCopyDefinition {
   codigoInterno: string;
@@ -23,6 +54,7 @@ interface SeedCopyDefinition {
   estadoDisponibilidad: EstadoEjemplar;
   ubicacionPasillo: string;
   ubicacionEstante: string;
+  costoEstimado: string;
   notasAdministrativas: string | null;
 }
 
@@ -36,6 +68,80 @@ interface SeedBookDefinition {
   portadaUrl: string;
   copies: SeedCopyDefinition[];
 }
+
+const SEED_USERS: SeedUserDefinition[] = [
+  {
+    matriculaOIdentificador: 'ADM-2026-001',
+    nombre: 'Roberto',
+    apellidos: 'Salazar Garza',
+    email: 'admin@bibliotk.utt.edu.mx',
+    plainPassword: 'AdminBiblio2026!',
+    rol: 'ADMIN',
+    estado: 'ACTIVO',
+    carreraOArea: 'Dirección de Sistema Bibliotecario',
+    qrTokenHash: 'BTK-QR-ADM-2026-001',
+  },
+  {
+    matriculaOIdentificador: 'BIB-2026-001',
+    nombre: 'Laura',
+    apellidos: 'Méndez Ríos',
+    email: 'biblio@bibliotk.utt.edu.mx',
+    plainPassword: 'Biblio2026!',
+    rol: 'BIBLIOTECARIO',
+    estado: 'ACTIVO',
+    carreraOArea: 'Atención en Mostrador y Circulación',
+    qrTokenHash: 'BTK-QR-BIB-2026-001',
+  },
+  {
+    matriculaOIdentificador: '20260001',
+    nombre: 'Carlos Eduardo',
+    apellidos: 'Ramírez Treviño',
+    email: 'lector@bibliotk.utt.edu.mx',
+    plainPassword: 'Lector2026!',
+    rol: 'LECTOR',
+    estado: 'ACTIVO',
+    carreraOArea: 'Ingeniería en Desarrollo y Gestión de Software',
+    qrTokenHash: 'BTK-QR-LEC-2026-001',
+  },
+];
+
+const SEED_CONFIGURACION: SeedConfigDefinition[] = [
+  {
+    clave: 'MONTO_MULTA_DIARIA',
+    valor: '15.00',
+    tipoDato: 'NUMBER',
+    descripcion:
+      'Tarifa económica en MXN cobrada por cada día natural de retraso en la devolución de un préstamo.',
+  },
+  {
+    clave: 'DIAS_PRESTAMO_DEFAULT',
+    valor: '14',
+    tipoDato: 'NUMBER',
+    descripcion:
+      'Cantidad de días naturales otorgados por defecto en un préstamo de material bibliográfico.',
+  },
+  {
+    clave: 'LIMITE_LIBROS_DEFAULT',
+    valor: '3',
+    tipoDato: 'NUMBER',
+    descripcion:
+      'Límite máximo por defecto de ejemplares simultáneos en préstamo para un lector activo.',
+  },
+  {
+    clave: 'MAX_LIBROS_DEFAULT',
+    valor: '3',
+    tipoDato: 'NUMBER',
+    descripcion:
+      'Cupo máximo global de libros permitidos en préstamo simultáneo por lector.',
+  },
+  {
+    clave: 'MAX_RENOVACIONES',
+    valor: '2',
+    tipoDato: 'NUMBER',
+    descripcion:
+      'Número máximo de renovaciones consecutivas permitidas para un mismo préstamo.',
+  },
+];
 
 const SEED_BOOKS: SeedBookDefinition[] = [
   {
@@ -53,6 +159,7 @@ const SEED_BOOKS: SeedBookDefinition[] = [
         estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo A-1',
         ubicacionEstante: 'Estante 2',
+        costoEstimado: '680.00',
         notasAdministrativas: 'Ejemplar principal de consulta y préstamo.',
       },
       {
@@ -61,6 +168,7 @@ const SEED_BOOKS: SeedBookDefinition[] = [
         estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo A-1',
         ubicacionEstante: 'Estante 2',
+        costoEstimado: '680.00',
         notasAdministrativas: null,
       },
       {
@@ -69,6 +177,7 @@ const SEED_BOOKS: SeedBookDefinition[] = [
         estadoDisponibilidad: 'PRESTADO',
         ubicacionPasillo: 'Pasillo A-1',
         ubicacionEstante: 'Estante 2',
+        costoEstimado: '680.00',
         notasAdministrativas: 'En préstamo activo para pruebas de inventario.',
       },
     ],
@@ -88,6 +197,7 @@ const SEED_BOOKS: SeedBookDefinition[] = [
         estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo A-2',
         ubicacionEstante: 'Estante 1',
+        costoEstimado: '890.00',
         notasAdministrativas: null,
       },
       {
@@ -96,6 +206,7 @@ const SEED_BOOKS: SeedBookDefinition[] = [
         estadoDisponibilidad: 'PRESTADO',
         ubicacionPasillo: 'Pasillo A-2',
         ubicacionEstante: 'Estante 1',
+        costoEstimado: '890.00',
         notasAdministrativas: null,
       },
     ],
@@ -115,6 +226,7 @@ const SEED_BOOKS: SeedBookDefinition[] = [
         estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo B-1',
         ubicacionEstante: 'Estante 3',
+        costoEstimado: '350.00',
         notasAdministrativas: null,
       },
       {
@@ -123,6 +235,7 @@ const SEED_BOOKS: SeedBookDefinition[] = [
         estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo B-1',
         ubicacionEstante: 'Estante 3',
+        costoEstimado: '350.00',
         notasAdministrativas: 'Donado por exalumno, forro protector colocado.',
       },
       {
@@ -131,6 +244,7 @@ const SEED_BOOKS: SeedBookDefinition[] = [
         estadoDisponibilidad: 'EN_REPARACION',
         ubicacionPasillo: 'Taller de Restauración',
         ubicacionEstante: 'Mesa 1',
+        costoEstimado: '350.00',
         notasAdministrativas: 'En encuadernación por desgaste en el lomo.',
       },
     ],
@@ -150,6 +264,7 @@ const SEED_BOOKS: SeedBookDefinition[] = [
         estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo B-2',
         ubicacionEstante: 'Estante 4',
+        costoEstimado: '280.00',
         notasAdministrativas: null,
       },
       {
@@ -158,6 +273,7 @@ const SEED_BOOKS: SeedBookDefinition[] = [
         estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo B-2',
         ubicacionEstante: 'Estante 4',
+        costoEstimado: '280.00',
         notasAdministrativas: null,
       },
     ],
@@ -177,6 +293,7 @@ const SEED_BOOKS: SeedBookDefinition[] = [
         estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo C-1',
         ubicacionEstante: 'Estante 1',
+        costoEstimado: '420.00',
         notasAdministrativas: null,
       },
       {
@@ -185,6 +302,7 @@ const SEED_BOOKS: SeedBookDefinition[] = [
         estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo C-1',
         ubicacionEstante: 'Estante 1',
+        costoEstimado: '420.00',
         notasAdministrativas: null,
       },
     ],
@@ -204,6 +322,7 @@ const SEED_BOOKS: SeedBookDefinition[] = [
         estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo H-1',
         ubicacionEstante: 'Estante Especial 1',
+        costoEstimado: '500.00',
         notasAdministrativas:
           'Ejemplar histórico sin código ISBN (captura manual RF-06).',
       },
@@ -213,6 +332,7 @@ const SEED_BOOKS: SeedBookDefinition[] = [
         estadoDisponibilidad: 'DISPONIBLE',
         ubicacionPasillo: 'Pasillo H-1',
         ubicacionEstante: 'Estante Especial 1',
+        costoEstimado: '500.00',
         notasAdministrativas:
           'Segundo ejemplar de donación sin código de barras.',
       },
@@ -227,8 +347,8 @@ function loadEnvIfPresent(): void {
   }
 }
 
-async function runBooksSeeder(): Promise<void> {
-  const logger = new Logger('BooksSeeder');
+async function runDatabaseSeeder(): Promise<void> {
+  const logger = new Logger('DatabaseSeeder');
   loadEnvIfPresent();
   const env = validate(process.env);
 
@@ -238,8 +358,85 @@ async function runBooksSeeder(): Promise<void> {
   const db = drizzle(pool, { schema });
 
   try {
-    logger.log('Iniciando seeder de libros y ejemplares físicos...');
+    logger.log(
+      '1. Sembrando usuarios de prueba (ADMIN, BIBLIOTECARIO, LECTOR)...',
+    );
+    const userMap = new Map<string, string>();
 
+    for (const u of SEED_USERS) {
+      const passwordHash = await bcrypt.hash(u.plainPassword, 10);
+
+      const [existingUser] = await db
+        .select()
+        .from(usuarios)
+        .where(eq(usuarios.email, u.email))
+        .limit(1);
+
+      let userId: string;
+
+      if (!existingUser) {
+        const [createdUser] = await db
+          .insert(usuarios)
+          .values({
+            matriculaOIdentificador: u.matriculaOIdentificador,
+            nombre: u.nombre,
+            apellidos: u.apellidos,
+            email: u.email,
+            passwordHash,
+            rol: u.rol,
+            estado: u.estado,
+            carreraOArea: u.carreraOArea,
+            fechaAprobacion: new Date(),
+          })
+          .returning();
+        userId = createdUser.id;
+      } else {
+        const [updatedUser] = await db
+          .update(usuarios)
+          .set({
+            passwordHash,
+            rol: u.rol,
+            estado: 'ACTIVO',
+            updatedAt: new Date(),
+          })
+          .where(eq(usuarios.id, existingUser.id))
+          .returning();
+        userId = updatedUser.id;
+      }
+
+      userMap.set(u.rol, userId);
+
+      await db
+        .insert(credencialesQr)
+        .values({
+          usuarioId: userId,
+          qrTokenHash: u.qrTokenHash,
+          estaActiva: true,
+        })
+        .onConflictDoNothing();
+
+      logger.log(
+        `Usuario [${u.rol}] listo -> email: ${u.email} | password: ${u.plainPassword} | UUID: ${userId}`,
+      );
+    }
+
+    logger.log('2. Sembrando parámetros en public.configuracion_sistema...');
+    const adminId = userMap.get('ADMIN') ?? null;
+
+    for (const cfg of SEED_CONFIGURACION) {
+      await db
+        .insert(configuracionSistema)
+        .values({
+          clave: cfg.clave,
+          valor: cfg.valor,
+          tipoDato: cfg.tipoDato,
+          descripcion: cfg.descripcion,
+          actualizadoPorId: adminId,
+        })
+        .onConflictDoNothing({ target: configuracionSistema.clave });
+    }
+
+    logger.log('3. Sembrando libros y ejemplares físicos...');
     let booksInsertedOrFound = 0;
     let copiesInserted = 0;
 
@@ -288,17 +485,11 @@ async function runBooksSeeder(): Promise<void> {
             categoriaId,
             anioPublicacion: item.anioPublicacion,
             portadaUrl: item.portadaUrl,
+            registradoPorId: adminId,
           })
           .returning();
 
         existingBook = createdBook;
-        logger.log(
-          `Libro creado: "${item.titulo}" (${item.isbn ?? 'SIN-ISBN'})`,
-        );
-      } else {
-        logger.log(
-          `Libro ya existente reutilizado: "${existingBook.titulo}" (${existingBook.isbn ?? 'SIN-ISBN'})`,
-        );
       }
 
       let [existingAuthor] = await db
@@ -337,29 +528,105 @@ async function runBooksSeeder(): Promise<void> {
             estado: copy.estadoDisponibilidad,
             pasillo: copy.ubicacionPasillo,
             estante: copy.ubicacionEstante,
+            costoEstimado: copy.costoEstimado,
             observacionesCondicion: copy.notasAdministrativas,
+            registradoPorId: adminId,
           })
           .onConflictDoNothing({ target: ejemplares.codigoInventario })
           .returning();
 
         if (inserted.length > 0) {
           copiesInserted += 1;
+        } else {
+          await db
+            .update(ejemplares)
+            .set({ costoEstimado: copy.costoEstimado })
+            .where(eq(ejemplares.codigoInventario, copy.codigoInterno));
         }
       }
     }
 
     logger.log(
-      `Seeder finalizado exitosamente: ${booksInsertedOrFound} libros procesados, ${copiesInserted} copias nuevas insertadas.`,
+      '4. Sembrando préstamos de prueba (1 vencido y 1 activo) para probar Multas...',
+    );
+    const lectorId = userMap.get('LECTOR');
+    const biblioId = userMap.get('BIBLIOTECARIO');
+
+    const [ejemplarPrestado1] = await db
+      .select()
+      .from(ejemplares)
+      .where(eq(ejemplares.codigoInventario, 'BTK-2026-CC0003'))
+      .limit(1);
+
+    const [ejemplarPrestado2] = await db
+      .select()
+      .from(ejemplares)
+      .where(eq(ejemplares.codigoInventario, 'BTK-2026-DD0002'))
+      .limit(1);
+
+    if (lectorId && ejemplarPrestado1 && ejemplarPrestado2) {
+      const prestamosExistentes = await db
+        .select()
+        .from(prestamos)
+        .where(eq(prestamos.usuarioId, lectorId));
+
+      if (prestamosExistentes.length === 0) {
+        const ahora = new Date();
+        const hace18Dias = new Date(ahora.getTime() - 18 * 86_400_000);
+        const hace4Dias = new Date(ahora.getTime() - 4 * 86_400_000);
+        const en10Dias = new Date(ahora.getTime() + 10 * 86_400_000);
+
+        const [prestamoVencido] = await db
+          .insert(prestamos)
+          .values({
+            usuarioId: lectorId,
+            ejemplarId: ejemplarPrestado1.id,
+            bibliotecarioSalidaId: biblioId ?? null,
+            fechaPrestamo: hace18Dias,
+            fechaLimite: hace4Dias,
+            estado: 'ACTIVO',
+          })
+          .returning();
+
+        const [prestamoActivo] = await db
+          .insert(prestamos)
+          .values({
+            usuarioId: lectorId,
+            ejemplarId: ejemplarPrestado2.id,
+            bibliotecarioSalidaId: biblioId ?? null,
+            fechaPrestamo: ahora,
+            fechaLimite: en10Dias,
+            estado: 'ACTIVO',
+          })
+          .returning();
+
+        logger.log(
+          `Préstamo VENCIDO de prueba creado -> prestamoId: ${prestamoVencido.id}`,
+        );
+        logger.log(
+          `Préstamo ACTIVO de prueba creado  -> prestamoId: ${prestamoActivo.id}`,
+        );
+      } else {
+        for (const p of prestamosExistentes) {
+          logger.log(
+            `Préstamo existente para pruebas -> prestamoId: ${p.id} (estado: ${p.estado})`,
+          );
+        }
+      }
+    }
+
+    logger.log(
+      `Seeder finalizado exitosamente: ${booksInsertedOrFound} libros, ${copiesInserted} copias nuevas, 3 usuarios y 5 parámetros de configuración listos.`,
     );
   } finally {
     await pool.end();
   }
 }
 
-void runBooksSeeder().catch((error: unknown) => {
-  const logger = new Logger('BooksSeeder');
+void runDatabaseSeeder().catch((error: unknown) => {
+  const logger = new Logger('DatabaseSeeder');
   const message =
     error instanceof Error ? error.message : 'Error desconocido en seeder';
-  logger.error(`Error ejecutando el seeder de libros: ${message}`);
+  logger.error(`Error ejecutando el seeder: ${message}`);
   process.exit(1);
 });
