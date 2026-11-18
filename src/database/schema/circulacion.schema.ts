@@ -1,7 +1,7 @@
+import { relations } from 'drizzle-orm';
 import {
   boolean,
   integer,
-  numeric,
   pgEnum,
   pgTable,
   text,
@@ -9,6 +9,19 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import { ejemplares } from './books.schema';
+import {
+  configuracionSistema,
+  estadoMultaEnum,
+  motivoMultaEnum,
+  multas,
+  multasRelations,
+  type ConfiguracionSistemaRecord,
+  type EstadoMulta,
+  type MotivoMulta,
+  type MultaRecord,
+  type NuevaConfiguracionSistemaRecord,
+  type NuevaMultaRecord,
+} from './multas-auditoria.schema';
 import { usuarios } from './usuarios.schema';
 
 export const estadoPrestamoEnum = pgEnum('estado_prestamo', [
@@ -18,21 +31,7 @@ export const estadoPrestamoEnum = pgEnum('estado_prestamo', [
   'PERDIDO',
 ]);
 
-export const motivoMultaEnum = pgEnum('motivo_multa', [
-  'RETRASO',
-  'DANO_MATERIAL',
-  'PERDIDA_MATERIAL',
-]);
-
-export const estadoMultaEnum = pgEnum('estado_multa', [
-  'PENDIENTE',
-  'PAGADA_EFECTIVO',
-  'CONDONADA',
-]);
-
 export type EstadoPrestamo = (typeof estadoPrestamoEnum.enumValues)[number];
-export type MotivoMulta = (typeof motivoMultaEnum.enumValues)[number];
-export type EstadoMulta = (typeof estadoMultaEnum.enumValues)[number];
 
 export const prestamos = pgTable('prestamos', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -74,33 +73,42 @@ export const prestamos = pgTable('prestamos', {
     .defaultNow(),
 });
 
-export const multas = pgTable('multas', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  prestamoId: uuid('prestamo_id')
-    .notNull()
-    .references(() => prestamos.id, { onDelete: 'restrict' }),
-  usuarioId: uuid('usuario_id')
-    .notNull()
-    .references(() => usuarios.id, { onDelete: 'restrict' }),
-  motivo: motivoMultaEnum('motivo').notNull().default('RETRASO'),
-  diasRetraso: integer('dias_retraso').notNull().default(0),
-  monto: numeric('monto', { precision: 10, scale: 2 }).notNull(),
-  estado: estadoMultaEnum('estado').notNull().default('PENDIENTE'),
-  gestionadaPorId: uuid('gestionada_por_id').references(() => usuarios.id, {
-    onDelete: 'set null',
+export const prestamosRelations = relations(prestamos, ({ one, many }) => ({
+  usuario: one(usuarios, {
+    fields: [prestamos.usuarioId],
+    references: [usuarios.id],
+    relationName: 'prestamo_lector',
   }),
-  folioReciboEfectivo: text('folio_recibo_efectivo'),
-  justificacionCondonacion: text('justificacion_condonacion'),
-  fechaResolucion: timestamp('fecha_resolucion', { withTimezone: true }),
-  createdAt: timestamp('created_at', { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+  ejemplar: one(ejemplares, {
+    fields: [prestamos.ejemplarId],
+    references: [ejemplares.id],
+  }),
+  bibliotecarioSalida: one(usuarios, {
+    fields: [prestamos.bibliotecarioSalidaId],
+    references: [usuarios.id],
+    relationName: 'prestamo_bibliotecario_salida',
+  }),
+  bibliotecarioRecepcion: one(usuarios, {
+    fields: [prestamos.bibliotecarioRecepcionId],
+    references: [usuarios.id],
+    relationName: 'prestamo_bibliotecario_recepcion',
+  }),
+  multas: many(multas),
+}));
 
 export type PrestamoRecord = typeof prestamos.$inferSelect;
 export type NuevoPrestamoRecord = typeof prestamos.$inferInsert;
-export type MultaRecord = typeof multas.$inferSelect;
-export type NuevaMultaRecord = typeof multas.$inferInsert;
+
+export {
+  configuracionSistema,
+  estadoMultaEnum,
+  motivoMultaEnum,
+  multas,
+  multasRelations,
+  type ConfiguracionSistemaRecord,
+  type EstadoMulta,
+  type MotivoMulta,
+  type MultaRecord,
+  type NuevaConfiguracionSistemaRecord,
+  type NuevaMultaRecord,
+};

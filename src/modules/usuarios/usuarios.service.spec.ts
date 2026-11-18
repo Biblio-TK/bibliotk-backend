@@ -10,6 +10,7 @@ import type {
   CredencialQrRecord,
   UsuarioRecord,
 } from '../../database/schema/usuarios.schema';
+import { CirculacionService } from '../circulacion/circulacion.service';
 import type { CrearSolicitudUsuarioDto } from './dto/crear-solicitud-usuario.dto';
 import type { DictaminarUsuarioDto } from './dto/dictaminar-usuario.dto';
 import { UsuariosRepository } from './repositories/usuarios.repository';
@@ -93,6 +94,17 @@ describe('UsuariosService', () => {
         {
           provide: UsuariosRepository,
           useValue: repository,
+        },
+        {
+          provide: CirculacionService,
+          useValue: {
+            obtenerEstadoCirculacion: jest.fn().mockResolvedValue({
+              prestamosActivos: 0,
+              cupoMaximo: 3,
+              tieneMultasPendientes: false,
+              montoMultasTotal: 0,
+            }),
+          },
         },
       ],
     }).compile();
