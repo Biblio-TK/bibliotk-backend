@@ -334,6 +334,43 @@
         ]
       }
     },
+    "/circulacion/mis-prestamos": {
+      "get": {
+        "description": "Devuelve los ejemplares en poder del lector autenticado con su fecha límite, días restantes y nivel de urgencia.",
+        "operationId": "obtenerMisPrestamos",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Préstamos activos del lector.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PrestamoResumenLectorDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "403": {
+            "description": "El usuario no tiene el rol LECTOR."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Obtener mis préstamos activos",
+        "tags": [
+          "Circulación"
+        ]
+      }
+    },
     "/usuarios/solicitud": {
       "post": {
         "description": "Crea una nueva cuenta de lector en estado PENDIENTE verificando que la matrícula y el correo no estén duplicados.",
@@ -758,6 +795,43 @@
           }
         ],
         "summary": "Regenerar credencial QR",
+        "tags": [
+          "Usuarios"
+        ]
+      }
+    },
+    "/usuarios/mi-credencial": {
+      "get": {
+        "description": "Devuelve la identidad del lector autenticado, su llave digital activa y el resumen de circulación con los ejemplares en posesión.",
+        "operationId": "obtenerMiCredencial",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Expediente, credencial y estado de circulación del lector.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MiCredencialDigitalResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "403": {
+            "description": "Cuenta inactiva, credencial revocada o expirada."
+          },
+          "404": {
+            "description": "El usuario no cuenta con una credencial emitida."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Obtener mi credencial digital universitaria",
         "tags": [
           "Usuarios"
         ]
@@ -1893,6 +1967,53 @@
           }
         }
       },
+      "PrestamoResumenLectorDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "8f3b2a1c-..."
+          },
+          "titulo": {
+            "type": "string",
+            "example": "Deep Learning: Adaptive Computation and Machine Learning"
+          },
+          "autor": {
+            "type": "string",
+            "example": "Ian Goodfellow, Yoshua Bengio"
+          },
+          "fechaPrestamo": {
+            "type": "string",
+            "example": "2026-11-10T14:30:00.000Z"
+          },
+          "fechaLimite": {
+            "type": "string",
+            "example": "2026-11-24T23:59:59.000Z"
+          },
+          "diasRestantes": {
+            "type": "number",
+            "example": 4
+          },
+          "urgencia": {
+            "enum": [
+              "EN_TERMINO",
+              "POR_VENCER",
+              "VENCIDO"
+            ],
+            "type": "string",
+            "example": "EN_TERMINO"
+          }
+        },
+        "required": [
+          "id",
+          "titulo",
+          "autor",
+          "fechaPrestamo",
+          "fechaLimite",
+          "diasRestantes",
+          "urgencia"
+        ]
+      },
       "CrearSolicitudUsuarioDto": {
         "type": "object",
         "properties": {
@@ -2658,6 +2779,158 @@
             "example": "2026-12-31T23:59:59.000Z"
           }
         }
+      },
+      "UsuarioCredencialLectorDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "7a3b4c5d-6e7f-8a9b-0c1d-2e3f4a5b6c7d"
+          },
+          "matriculaOIdentificador": {
+            "type": "string",
+            "example": "LIB-USR-994021"
+          },
+          "nombre": {
+            "type": "string",
+            "example": "Alejandro"
+          },
+          "apellidos": {
+            "type": "string",
+            "example": "Morales Méndez"
+          },
+          "email": {
+            "type": "string",
+            "example": "alejandro.morales@universidad.edu.mx"
+          },
+          "fotografiaUrl": {
+            "type": "string",
+            "nullable": true
+          },
+          "carreraOArea": {
+            "type": "string",
+            "nullable": true
+          },
+          "facultadOArea": {
+            "type": "string",
+            "nullable": true,
+            "description": "Facultad, instituto o área de adscripción del lector."
+          },
+          "estado": {
+            "type": "string",
+            "example": "ACTIVO"
+          },
+          "limiteLibros": {
+            "type": "number",
+            "example": 5
+          },
+          "diasPrestamo": {
+            "type": "number",
+            "example": 14
+          }
+        },
+        "required": [
+          "id",
+          "matriculaOIdentificador",
+          "nombre",
+          "apellidos",
+          "email",
+          "fotografiaUrl",
+          "carreraOArea",
+          "estado",
+          "limiteLibros",
+          "diasPrestamo"
+        ]
+      },
+      "CredencialQrLectorDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "99998888-7777-6666-5555-444433332222"
+          },
+          "qrTokenHash": {
+            "type": "string",
+            "example": "9f83ab4e61203487cdef589123456789abcdef0123456789abcdef0123456789"
+          },
+          "estaActiva": {
+            "type": "boolean",
+            "example": true
+          },
+          "fechaEmision": {
+            "type": "string",
+            "example": "2026-10-15T08:00:00.000Z"
+          },
+          "fechaExpiracion": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "qrTokenHash",
+          "estaActiva",
+          "fechaEmision",
+          "fechaExpiracion"
+        ]
+      },
+      "EstadoCirculacionLectorDto": {
+        "type": "object",
+        "properties": {
+          "prestamosActivos": {
+            "type": "number",
+            "example": 2
+          },
+          "cupoMaximo": {
+            "type": "number",
+            "example": 5
+          },
+          "espaciosDisponibles": {
+            "type": "number",
+            "example": 3
+          },
+          "tieneMultasPendientes": {
+            "type": "boolean",
+            "example": false
+          },
+          "montoMultasTotal": {
+            "type": "number",
+            "example": 0
+          },
+          "ejemplaresEnPosesion": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrestamoResumenLectorDto"
+            }
+          }
+        },
+        "required": [
+          "prestamosActivos",
+          "cupoMaximo",
+          "espaciosDisponibles",
+          "tieneMultasPendientes",
+          "montoMultasTotal",
+          "ejemplaresEnPosesion"
+        ]
+      },
+      "MiCredencialDigitalResponseDto": {
+        "type": "object",
+        "properties": {
+          "usuario": {
+            "$ref": "#/components/schemas/UsuarioCredencialLectorDto"
+          },
+          "credencialQr": {
+            "$ref": "#/components/schemas/CredencialQrLectorDto"
+          },
+          "estadoCirculacion": {
+            "$ref": "#/components/schemas/EstadoCirculacionLectorDto"
+          }
+        },
+        "required": [
+          "usuario",
+          "credencialQr",
+          "estadoCirculacion"
+        ]
       },
       "ValidacionQrMostradorDto": {
         "type": "object",

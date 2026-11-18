@@ -9,11 +9,14 @@ import {
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'node:crypto';
 import type {
+  CredencialQrRecord,
   NuevoUsuarioRecord,
   UsuarioPublicoRecord,
   UsuarioRecord,
 } from '../../database/schema/usuarios.schema';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
+import { CirculacionService } from '../circulacion/circulacion.service';
+import type { MiCredencialDigitalResponseDto } from '../circulacion/dto/expediente-lector-credencial-response.dto';
 import type { ActualizarAlumnoDto } from './dto/actualizar-alumno.dto';
 import type { CrearAlumnoAdminDto } from './dto/crear-alumno-admin.dto';
 import type { CrearSolicitudUsuarioDto } from './dto/crear-solicitud-usuario.dto';
@@ -35,7 +38,10 @@ const QR_TOKEN_BYTES = 32;
 
 @Injectable()
 export class UsuariosService {
-  constructor(private readonly usuariosRepository: UsuariosRepository) {}
+  constructor(
+    private readonly usuariosRepository: UsuariosRepository,
+    private readonly circulacionService: CirculacionService,
+  ) {}
 
   async crearSolicitud(
     dto: CrearSolicitudUsuarioDto,
@@ -495,6 +501,56 @@ export class UsuariosService {
   async obtenerCredencialDigital(
     usuarioId: string,
   ): Promise<ExpedienteCredencialQrDto> {
+    const { usuario, credencialQr } =
+      await this.obtenerExpedienteCredencialVigente(usuarioId);
+
+    return {
+      usuario: this.toUsuarioPublico(usuario),
+      credencialQr,
+    };
+  }
+
+  /**
+   * Expediente completo del portal del lector: identidad, llave digital y circulación.
+   * El identificador del usuario siempre proviene del JWT validado.
+   */
+  async obtenerMiCredencial(
+    usuarioId: string,
+  ): Promise<MiCredencialDigitalResponseDto> {
+    const { usuario, credencialQr } =
+      await this.obtenerExpedienteCredencialVigente(usuarioId);
+
+    return {
+      usuario: {
+        id: usuario.id,
+        matriculaOIdentificador: usuario.matriculaOIdentificador,
+        nombre: usuario.nombre,
+        apellidos: usuario.apellidos,
+        email: usuario.email,
+        fotografiaUrl: usuario.fotografiaUrl,
+        carreraOArea: usuario.carreraOArea,
+        facultadOArea: usuario.carreraOArea ?? undefined,
+        estado: usuario.estado,
+        limiteLibros: usuario.limiteLibros,
+        diasPrestamo: usuario.diasPrestamo,
+      },
+      credencialQr: {
+        id: credencialQr.id,
+        qrTokenHash: credencialQr.qrTokenHash,
+        estaActiva: credencialQr.estaActiva,
+        fechaEmision: credencialQr.fechaEmision.toISOString(),
+        fechaExpiracion: credencialQr.fechaExpiracion?.toISOString() ?? null,
+      },
+      estadoCirculacion: await this.circulacionService.obtenerEstadoCirculacion(
+        usuarioId,
+        usuario.limiteLibros,
+      ),
+    };
+  }
+
+  private async obtenerExpedienteCredencialVigente(
+    usuarioId: string,
+  ): Promise<{ usuario: UsuarioRecord; credencialQr: CredencialQrRecord }> {
     const expediente =
       await this.usuariosRepository.findExpedienteCredencialByUsuarioId(
         usuarioId,
@@ -535,10 +591,7 @@ export class UsuariosService {
       );
     }
 
-    return {
-      usuario: this.toUsuarioPublico(usuario),
-      credencialQr,
-    };
+    return { usuario, credencialQr };
   }
 
   async validarTokenQrMostrador(
