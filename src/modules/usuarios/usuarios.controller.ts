@@ -28,6 +28,7 @@ import { Roles } from '../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
+import { MiCredencialDigitalResponseDto } from '../circulacion/dto/expediente-lector-credencial-response.dto';
 import { ActualizarAlumnoDto } from './dto/actualizar-alumno.dto';
 import { CrearAlumnoAdminDto } from './dto/crear-alumno-admin.dto';
 import { CrearSolicitudUsuarioDto } from './dto/crear-solicitud-usuario.dto';
@@ -302,6 +303,40 @@ export class UsuariosController {
     @CurrentUser() actor: AuthenticatedUser,
   ): Promise<UsuarioPublicoDto> {
     return this.usuariosService.darDeBaja(params.id, actor);
+  }
+
+  /**
+   * Obtiene el expediente y la credencial digital del lector autenticado.
+   * El identificador se toma del JWT, nunca de la URL.
+   */
+  @Get('mi-credencial')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('LECTOR', 'BIBLIOTECARIO', 'ADMIN')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    operationId: 'obtenerMiCredencial',
+    summary: 'Obtener mi credencial digital universitaria',
+    description:
+      'Devuelve la identidad del lector autenticado, su llave digital activa y el resumen de circulación con los ejemplares en posesión.',
+  })
+  @ApiOkResponse({
+    description: 'Expediente, credencial y estado de circulación del lector.',
+    type: MiCredencialDigitalResponseDto,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
+  @ApiForbiddenResponse({
+    description: 'Cuenta inactiva, credencial revocada o expirada.',
+  })
+  @ApiNotFoundResponse({
+    description: 'El usuario no cuenta con una credencial emitida.',
+  })
+  async obtenerMiCredencial(
+    @CurrentUser() usuario: AuthenticatedUser,
+  ): Promise<MiCredencialDigitalResponseDto> {
+    return this.usuariosService.obtenerMiCredencial(usuario.id);
   }
 
   /**
