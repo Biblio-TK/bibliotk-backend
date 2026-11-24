@@ -7,6 +7,7 @@ import { validate } from './config/env.validation';
 import { DatabaseModule } from './database/database.module';
 import { AuditoriaModule } from './modules/auditoria/auditoria.module';
 import { BooksModule } from './modules/books/books.module';
+import { CatalogoModule } from './modules/catalogo/catalogo.module';
 import { CirculacionModule } from './modules/circulacion/circulacion.module';
 import { MultasModule } from './modules/multas/multas.module';
 import { PrestamosModule } from './modules/prestamos/prestamos.module';
@@ -23,6 +24,7 @@ import { UsersModule } from './users/users.module';
     UsersModule,
     AuthModule,
     BooksModule,
+    CatalogoModule,
     CirculacionModule,
     UsuariosModule,
     PrestamosModule,
