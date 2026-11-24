@@ -334,6 +334,302 @@
         ]
       }
     },
+    "/catalogo/libros": {
+      "get": {
+        "description": "Consulta paginada de libros con búsqueda por texto, filtros por categoría, formato, disponibilidad y ubicaciones físicas.",
+        "operationId": "buscarLibrosCatalogo",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "Número de página a consultar (inicia en 1).",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Cantidad de libros por página (máximo 50).",
+            "schema": {
+              "minimum": 1,
+              "maximum": 50,
+              "default": 12,
+              "example": 12,
+              "type": "number"
+            }
+          },
+          {
+            "name": "busqueda",
+            "required": false,
+            "in": "query",
+            "description": "Texto para buscar por título, subtítulo, ISBN o nombre del autor.",
+            "schema": {
+              "maxLength": 150,
+              "example": "Clean Code",
+              "type": "string"
+            }
+          },
+          {
+            "name": "categoriaId",
+            "required": false,
+            "in": "query",
+            "description": "ID de la categoría temática para filtrar los resultados.",
+            "schema": {
+              "minimum": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "formato",
+            "required": false,
+            "in": "query",
+            "description": "Formato del material ('FISICO' o 'DIGITAL').",
+            "schema": {
+              "example": "FISICO",
+              "type": "string",
+              "enum": [
+                "FISICO",
+                "DIGITAL"
+              ]
+            }
+          },
+          {
+            "name": "soloDisponibles",
+            "required": false,
+            "in": "query",
+            "description": "Si es true, muestra únicamente libros digitales o con ejemplares disponibles para préstamo.",
+            "schema": {
+              "example": true,
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "orden",
+            "required": false,
+            "in": "query",
+            "description": "Criterio de ordenamiento de los resultados ('RELEVANCIA', 'TITULO_ASC', 'ANIO_DESC', 'MAS_RECIENTES').",
+            "schema": {
+              "default": "RELEVANCIA",
+              "example": "RELEVANCIA",
+              "type": "string",
+              "enum": [
+                "RELEVANCIA",
+                "TITULO_ASC",
+                "ANIO_DESC",
+                "MAS_RECIENTES"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Listado paginado de libros del catálogo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedCatalogoLibrosDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Parámetros de búsqueda o paginación inválidos."
+          }
+        },
+        "summary": "Buscar libros en el catálogo",
+        "tags": [
+          "Catalogo"
+        ]
+      }
+    },
+    "/catalogo/libros/{id}": {
+      "get": {
+        "description": "Devuelve la ficha bibliográfica completa, autores, disponibilidad actual y la ubicación exacta en pasillo y estante de cada ejemplar.",
+        "operationId": "obtenerDetalleLibroCatalogo",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "ID único del libro a consultar.",
+            "schema": {
+              "format": "uuid",
+              "example": "550e8400-e29b-41d4-a716-446655440000",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ficha detallada del libro.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FichaDetalladaLibroDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "El ID del libro no tiene un formato UUID válido."
+          },
+          "404": {
+            "description": "Libro no encontrado en el catálogo."
+          }
+        },
+        "summary": "Ver detalle y ubicación de un libro",
+        "tags": [
+          "Catalogo"
+        ]
+      }
+    },
+    "/catalogo/libros/{id}/recomendaciones": {
+      "get": {
+        "description": "Sugiere otros títulos del catálogo que comparten el mismo autor o categoría temática, dando prioridad a los ejemplares disponibles.",
+        "operationId": "obtenerRecomendacionesPorLibro",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "ID único del libro a consultar.",
+            "schema": {
+              "format": "uuid",
+              "example": "550e8400-e29b-41d4-a716-446655440000",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Cantidad máxima de recomendaciones a devolver (entre 1 y 12).",
+            "schema": {
+              "minimum": 1,
+              "maximum": 12,
+              "default": 6,
+              "example": 6,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lista de libros recomendados.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecomendacionPorLibroDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ID de libro o límite inválido."
+          },
+          "404": {
+            "description": "Libro base no encontrado."
+          }
+        },
+        "summary": "Ver libros recomendados similares",
+        "tags": [
+          "Catalogo"
+        ]
+      }
+    },
+    "/catalogo/recomendaciones/lector/{usuarioId}": {
+      "get": {
+        "description": "Sugiere libros disponibles que el lector aún no ha pedido, basándose en los autores y categorías de sus préstamos anteriores.",
+        "operationId": "obtenerRecomendacionesPorLector",
+        "parameters": [
+          {
+            "name": "usuarioId",
+            "required": true,
+            "in": "path",
+            "description": "ID único del lector para consultar sus recomendaciones.",
+            "schema": {
+              "format": "uuid",
+              "example": "550e8400-e29b-41d4-a716-446655440000",
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Cantidad máxima de recomendaciones a devolver (entre 1 y 12).",
+            "schema": {
+              "minimum": 1,
+              "maximum": 12,
+              "default": 6,
+              "example": 6,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lista de recomendaciones para el lector.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecomendacionPorLectorDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "ID de lector o límite inválido."
+          },
+          "404": {
+            "description": "Lector no encontrado."
+          }
+        },
+        "summary": "Ver recomendaciones para un lector",
+        "tags": [
+          "Catalogo"
+        ]
+      }
+    },
+    "/catalogo/categorias": {
+      "get": {
+        "description": "Devuelve todas las categorías ordenadas alfabéticamente junto con el total de libros registrados en cada una.",
+        "operationId": "listarCategoriasCatalogo",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Lista de categorías con conteo de libros.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CategoriaCatalogoDto"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "summary": "Listar categorías del catálogo",
+        "tags": [
+          "Catalogo"
+        ]
+      }
+    },
     "/circulacion/mis-prestamos": {
       "get": {
         "description": "Devuelve los ejemplares en poder del lector autenticado con su fecha límite, días restantes y nivel de urgencia.",
@@ -3025,6 +3321,911 @@
           }
         }
       },
+      "CategoriaResumenLibroDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "ID de la categoría.",
+            "example": 1
+          },
+          "nombre": {
+            "type": "string",
+            "description": "Nombre de la categoría.",
+            "example": "Ingeniería de Software"
+          },
+          "descripcion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Descripción de la categoría.",
+            "example": "Libros sobre desarrollo y arquitectura de software."
+          }
+        },
+        "required": [
+          "id",
+          "nombre",
+          "descripcion"
+        ]
+      },
+      "AutorResumenCatalogoDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "ID del autor.",
+            "example": 1
+          },
+          "nombreCompleto": {
+            "type": "string",
+            "description": "Nombre completo del autor.",
+            "example": "Robert C. Martin"
+          },
+          "esAutorPrincipal": {
+            "type": "boolean",
+            "description": "Indica si es el autor principal de la obra.",
+            "example": true
+          }
+        },
+        "required": [
+          "id",
+          "nombreCompleto",
+          "esAutorPrincipal"
+        ]
+      },
+      "DisponibilidadTiempoRealDto": {
+        "type": "object",
+        "properties": {
+          "copiasTotales": {
+            "type": "number",
+            "description": "Total de ejemplares operativos del libro (excluye bajas y extravíos).",
+            "example": 3
+          },
+          "copiasDisponibles": {
+            "type": "number",
+            "description": "Cantidad de ejemplares listos para préstamo a domicilio.",
+            "example": 2
+          },
+          "copiasSoloSala": {
+            "type": "number",
+            "description": "Cantidad de ejemplares reservados para lectura en sala.",
+            "example": 0
+          },
+          "copiasPrestadas": {
+            "type": "number",
+            "description": "Cantidad de ejemplares prestados actualmente.",
+            "example": 1
+          },
+          "copiasEnReparacion": {
+            "type": "number",
+            "description": "Cantidad de ejemplares en reparación o mantenimiento físico.",
+            "example": 0
+          },
+          "etiquetaDisponibilidad": {
+            "type": "string",
+            "description": "Etiqueta de disponibilidad para mostrar en pantalla ('DISPONIBLE_AHORA', 'PRESTAMO_EN_SALA', 'NO_DISPONIBLE').",
+            "example": "DISPONIBLE_AHORA",
+            "enum": [
+              "DISPONIBLE_AHORA",
+              "PRESTAMO_EN_SALA",
+              "NO_DISPONIBLE"
+            ]
+          }
+        },
+        "required": [
+          "copiasTotales",
+          "copiasDisponibles",
+          "copiasSoloSala",
+          "copiasPrestadas",
+          "copiasEnReparacion",
+          "etiquetaDisponibilidad"
+        ]
+      },
+      "UbicacionTopograficaPublicaDto": {
+        "type": "object",
+        "properties": {
+          "pasillo": {
+            "type": "string",
+            "description": "Pasillo donde se encuentra el ejemplar.",
+            "example": "Pasillo A-1"
+          },
+          "estante": {
+            "type": "string",
+            "description": "Estante o mueble donde se ubica el ejemplar.",
+            "example": "Estante 2"
+          },
+          "nivelRepisa": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nivel o fila de la repisa.",
+            "example": "Repisa 3"
+          },
+          "signaturaTopografica": {
+            "type": "string",
+            "description": "Código de clasificación topográfica.",
+            "example": "QA76.73.C153 M37"
+          }
+        },
+        "required": [
+          "pasillo",
+          "estante",
+          "nivelRepisa",
+          "signaturaTopografica"
+        ]
+      },
+      "TarjetaLibroCatalogoDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID único del libro.",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "isbn": {
+            "type": "string",
+            "nullable": true,
+            "description": "Código ISBN-10 o ISBN-13 del libro.",
+            "example": "9780132350884"
+          },
+          "titulo": {
+            "type": "string",
+            "description": "Título principal de la obra.",
+            "example": "Clean Code: Manual de desarrollo ágil de software"
+          },
+          "subtitulo": {
+            "type": "string",
+            "nullable": true,
+            "description": "Subtítulo complementario."
+          },
+          "editorial": {
+            "type": "string",
+            "nullable": true,
+            "description": "Editorial de publicación.",
+            "example": "Prentice Hall"
+          },
+          "anioPublicacion": {
+            "type": "number",
+            "nullable": true,
+            "description": "Año de publicación.",
+            "example": 2008
+          },
+          "edicion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Edición de la obra.",
+            "example": "1ra Edición"
+          },
+          "idioma": {
+            "type": "string",
+            "nullable": true,
+            "description": "Idioma principal del libro.",
+            "example": "Español"
+          },
+          "numeroPaginas": {
+            "type": "number",
+            "nullable": true,
+            "description": "Cantidad total de páginas.",
+            "example": 464
+          },
+          "descripcion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Sinopsis o resumen del contenido.",
+            "example": "Guía práctica para escribir código limpio y mantenible."
+          },
+          "portadaUrl": {
+            "type": "string",
+            "description": "URL de la portada del libro (usa imagen por defecto si no tiene portada).",
+            "example": "https://covers.openlibrary.org/b/isbn/9780132350884-L.jpg"
+          },
+          "formato": {
+            "type": "string",
+            "description": "Formato del material ('FISICO' o 'DIGITAL').",
+            "example": "FISICO",
+            "enum": [
+              "FISICO",
+              "DIGITAL"
+            ]
+          },
+          "urlRecursoDigital": {
+            "type": "string",
+            "nullable": true,
+            "description": "Enlace de acceso cuando el libro es digital."
+          },
+          "categoriaId": {
+            "type": "number",
+            "nullable": true,
+            "description": "ID de la categoría asignada.",
+            "example": 1
+          },
+          "categoria": {
+            "nullable": true,
+            "description": "Información de la categoría del libro.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CategoriaResumenLibroDto"
+              }
+            ]
+          },
+          "autores": {
+            "description": "Lista de autores ordenados empezando por el autor principal.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutorResumenCatalogoDto"
+            }
+          },
+          "disponibilidad": {
+            "description": "Resumen de disponibilidad en tiempo real.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DisponibilidadTiempoRealDto"
+              }
+            ]
+          },
+          "ubicacionesDisponibles": {
+            "description": "Ubicaciones físicas disponibles en estantería.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UbicacionTopograficaPublicaDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "isbn",
+          "titulo",
+          "subtitulo",
+          "editorial",
+          "anioPublicacion",
+          "edicion",
+          "idioma",
+          "numeroPaginas",
+          "descripcion",
+          "portadaUrl",
+          "formato",
+          "urlRecursoDigital",
+          "categoriaId",
+          "categoria",
+          "autores",
+          "disponibilidad",
+          "ubicacionesDisponibles"
+        ]
+      },
+      "MetadatosPaginacionCatalogoDto": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "number",
+            "description": "Página actual.",
+            "example": 1
+          },
+          "limit": {
+            "type": "number",
+            "description": "Libros por página.",
+            "example": 12
+          },
+          "totalItems": {
+            "type": "number",
+            "description": "Total de libros encontrados.",
+            "example": 48
+          },
+          "totalPages": {
+            "type": "number",
+            "description": "Total de páginas disponibles.",
+            "example": 4
+          },
+          "hasPreviousPage": {
+            "type": "boolean",
+            "description": "Indica si existe una página anterior.",
+            "example": false
+          },
+          "hasNextPage": {
+            "type": "boolean",
+            "description": "Indica si existe una página siguiente.",
+            "example": true
+          }
+        },
+        "required": [
+          "page",
+          "limit",
+          "totalItems",
+          "totalPages",
+          "hasPreviousPage",
+          "hasNextPage"
+        ]
+      },
+      "PaginatedCatalogoLibrosDto": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "description": "Libros encontrados en la página solicitada.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TarjetaLibroCatalogoDto"
+            }
+          },
+          "meta": {
+            "description": "Información de paginación.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MetadatosPaginacionCatalogoDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "meta"
+        ]
+      },
+      "AutorDetalleCatalogoDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "ID del autor.",
+            "example": 1
+          },
+          "nombreCompleto": {
+            "type": "string",
+            "description": "Nombre completo del autor.",
+            "example": "Robert C. Martin"
+          },
+          "esAutorPrincipal": {
+            "type": "boolean",
+            "description": "Indica si es el autor principal de la obra.",
+            "example": true
+          },
+          "biografia": {
+            "type": "string",
+            "nullable": true,
+            "description": "Reseña biográfica del autor.",
+            "example": "Ingeniero de software y autor especializado en código limpio."
+          }
+        },
+        "required": [
+          "id",
+          "nombreCompleto",
+          "esAutorPrincipal",
+          "biografia"
+        ]
+      },
+      "EjemplarPublicoDetalleDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID único del ejemplar físico.",
+            "example": "660e8400-e29b-41d4-a716-446655440001"
+          },
+          "codigoInventario": {
+            "type": "string",
+            "description": "Código de barras o número de inventario del ejemplar.",
+            "example": "BTK-2026-CC0001"
+          },
+          "signaturaTopografica": {
+            "type": "string",
+            "description": "Código de clasificación topográfica.",
+            "example": "QA76.73.C153 M37"
+          },
+          "pasillo": {
+            "type": "string",
+            "description": "Pasillo físico de ubicación.",
+            "example": "Pasillo A-1"
+          },
+          "estante": {
+            "type": "string",
+            "description": "Estante o anaquel físico.",
+            "example": "Estante 2"
+          },
+          "nivelRepisa": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nivel o fila de repisa.",
+            "example": "Repisa 3"
+          },
+          "estado": {
+            "type": "string",
+            "description": "Estado actual del ejemplar ('DISPONIBLE', 'PRESTADO', 'SOLO_SALA', 'EN_REPARACION').",
+            "example": "DISPONIBLE",
+            "enum": [
+              "DISPONIBLE",
+              "PRESTADO",
+              "SOLO_SALA",
+              "EN_REPARACION"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "codigoInventario",
+          "signaturaTopografica",
+          "pasillo",
+          "estante",
+          "nivelRepisa",
+          "estado"
+        ]
+      },
+      "FichaDetalladaLibroDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID único del libro.",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "isbn": {
+            "type": "string",
+            "nullable": true,
+            "description": "Código ISBN del libro.",
+            "example": "9780132350884"
+          },
+          "titulo": {
+            "type": "string",
+            "description": "Título principal del libro.",
+            "example": "Clean Code: Manual de desarrollo ágil de software"
+          },
+          "subtitulo": {
+            "type": "string",
+            "nullable": true,
+            "description": "Subtítulo del libro."
+          },
+          "editorial": {
+            "type": "string",
+            "nullable": true,
+            "description": "Editorial de publicación.",
+            "example": "Prentice Hall"
+          },
+          "anioPublicacion": {
+            "type": "number",
+            "nullable": true,
+            "description": "Año de publicación.",
+            "example": 2008
+          },
+          "edicion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Edición del libro.",
+            "example": "1ra Edición"
+          },
+          "idioma": {
+            "type": "string",
+            "nullable": true,
+            "description": "Idioma del libro.",
+            "example": "Español"
+          },
+          "numeroPaginas": {
+            "type": "number",
+            "nullable": true,
+            "description": "Número de páginas.",
+            "example": 464
+          },
+          "descripcion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Sinopsis del libro.",
+            "example": "Guía práctica para escribir código limpio y mantenible."
+          },
+          "portadaUrl": {
+            "type": "string",
+            "description": "URL de la portada del libro.",
+            "example": "https://covers.openlibrary.org/b/isbn/9780132350884-L.jpg"
+          },
+          "formato": {
+            "type": "string",
+            "description": "Formato del libro ('FISICO' o 'DIGITAL').",
+            "example": "FISICO",
+            "enum": [
+              "FISICO",
+              "DIGITAL"
+            ]
+          },
+          "urlRecursoDigital": {
+            "type": "string",
+            "nullable": true,
+            "description": "Enlace al recurso digital cuando aplica."
+          },
+          "categoriaId": {
+            "type": "number",
+            "nullable": true,
+            "description": "ID de la categoría asignada.",
+            "example": 1
+          },
+          "categoria": {
+            "nullable": true,
+            "description": "Datos de la categoría.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CategoriaResumenLibroDto"
+              }
+            ]
+          },
+          "autores": {
+            "description": "Autores del libro con su biografía.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutorDetalleCatalogoDto"
+            }
+          },
+          "disponibilidad": {
+            "description": "Resumen de disponibilidad en tiempo real.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DisponibilidadTiempoRealDto"
+              }
+            ]
+          },
+          "ubicacionesDisponibles": {
+            "description": "Ubicaciones físicas disponibles.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UbicacionTopograficaPublicaDto"
+            }
+          },
+          "ejemplares": {
+            "description": "Lista de ejemplares operativos con su ubicación exacta.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EjemplarPublicoDetalleDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "isbn",
+          "titulo",
+          "subtitulo",
+          "editorial",
+          "anioPublicacion",
+          "edicion",
+          "idioma",
+          "numeroPaginas",
+          "descripcion",
+          "portadaUrl",
+          "formato",
+          "urlRecursoDigital",
+          "categoriaId",
+          "categoria",
+          "autores",
+          "disponibilidad",
+          "ubicacionesDisponibles",
+          "ejemplares"
+        ]
+      },
+      "RecomendacionPorLibroDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID único del libro.",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "isbn": {
+            "type": "string",
+            "nullable": true,
+            "description": "Código ISBN-10 o ISBN-13 del libro.",
+            "example": "9780132350884"
+          },
+          "titulo": {
+            "type": "string",
+            "description": "Título principal de la obra.",
+            "example": "Clean Code: Manual de desarrollo ágil de software"
+          },
+          "subtitulo": {
+            "type": "string",
+            "nullable": true,
+            "description": "Subtítulo complementario."
+          },
+          "editorial": {
+            "type": "string",
+            "nullable": true,
+            "description": "Editorial de publicación.",
+            "example": "Prentice Hall"
+          },
+          "anioPublicacion": {
+            "type": "number",
+            "nullable": true,
+            "description": "Año de publicación.",
+            "example": 2008
+          },
+          "edicion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Edición de la obra.",
+            "example": "1ra Edición"
+          },
+          "idioma": {
+            "type": "string",
+            "nullable": true,
+            "description": "Idioma principal del libro.",
+            "example": "Español"
+          },
+          "numeroPaginas": {
+            "type": "number",
+            "nullable": true,
+            "description": "Cantidad total de páginas.",
+            "example": 464
+          },
+          "descripcion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Sinopsis o resumen del contenido.",
+            "example": "Guía práctica para escribir código limpio y mantenible."
+          },
+          "portadaUrl": {
+            "type": "string",
+            "description": "URL de la portada del libro (usa imagen por defecto si no tiene portada).",
+            "example": "https://covers.openlibrary.org/b/isbn/9780132350884-L.jpg"
+          },
+          "formato": {
+            "description": "Formato del material ('FISICO' o 'DIGITAL').",
+            "example": "FISICO",
+            "enum": [
+              "FISICO",
+              "DIGITAL"
+            ],
+            "type": "string"
+          },
+          "urlRecursoDigital": {
+            "type": "string",
+            "nullable": true,
+            "description": "Enlace de acceso cuando el libro es digital."
+          },
+          "categoriaId": {
+            "type": "number",
+            "nullable": true,
+            "description": "ID de la categoría asignada.",
+            "example": 1
+          },
+          "categoria": {
+            "nullable": true,
+            "description": "Información de la categoría del libro.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CategoriaResumenLibroDto"
+              }
+            ]
+          },
+          "autores": {
+            "description": "Lista de autores ordenados empezando por el autor principal.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutorResumenCatalogoDto"
+            }
+          },
+          "disponibilidad": {
+            "description": "Resumen de disponibilidad en tiempo real.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DisponibilidadTiempoRealDto"
+              }
+            ]
+          },
+          "ubicacionesDisponibles": {
+            "description": "Ubicaciones físicas disponibles en estantería.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UbicacionTopograficaPublicaDto"
+            }
+          },
+          "motivoRecomendacion": {
+            "type": "string",
+            "description": "Razón por la que se recomienda el libro ('MISMO_AUTOR', 'MISMA_CATEGORIA', 'AUTOR_Y_CATEGORIA').",
+            "example": "MISMA_CATEGORIA",
+            "enum": [
+              "MISMO_AUTOR",
+              "MISMA_CATEGORIA",
+              "AUTOR_Y_CATEGORIA"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "isbn",
+          "titulo",
+          "subtitulo",
+          "editorial",
+          "anioPublicacion",
+          "edicion",
+          "idioma",
+          "numeroPaginas",
+          "descripcion",
+          "portadaUrl",
+          "formato",
+          "urlRecursoDigital",
+          "categoriaId",
+          "categoria",
+          "autores",
+          "disponibilidad",
+          "ubicacionesDisponibles",
+          "motivoRecomendacion"
+        ]
+      },
+      "RecomendacionPorLectorDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "ID único del libro.",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "isbn": {
+            "type": "string",
+            "nullable": true,
+            "description": "Código ISBN-10 o ISBN-13 del libro.",
+            "example": "9780132350884"
+          },
+          "titulo": {
+            "type": "string",
+            "description": "Título principal de la obra.",
+            "example": "Clean Code: Manual de desarrollo ágil de software"
+          },
+          "subtitulo": {
+            "type": "string",
+            "nullable": true,
+            "description": "Subtítulo complementario."
+          },
+          "editorial": {
+            "type": "string",
+            "nullable": true,
+            "description": "Editorial de publicación.",
+            "example": "Prentice Hall"
+          },
+          "anioPublicacion": {
+            "type": "number",
+            "nullable": true,
+            "description": "Año de publicación.",
+            "example": 2008
+          },
+          "edicion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Edición de la obra.",
+            "example": "1ra Edición"
+          },
+          "idioma": {
+            "type": "string",
+            "nullable": true,
+            "description": "Idioma principal del libro.",
+            "example": "Español"
+          },
+          "numeroPaginas": {
+            "type": "number",
+            "nullable": true,
+            "description": "Cantidad total de páginas.",
+            "example": 464
+          },
+          "descripcion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Sinopsis o resumen del contenido.",
+            "example": "Guía práctica para escribir código limpio y mantenible."
+          },
+          "portadaUrl": {
+            "type": "string",
+            "description": "URL de la portada del libro (usa imagen por defecto si no tiene portada).",
+            "example": "https://covers.openlibrary.org/b/isbn/9780132350884-L.jpg"
+          },
+          "formato": {
+            "description": "Formato del material ('FISICO' o 'DIGITAL').",
+            "example": "FISICO",
+            "enum": [
+              "FISICO",
+              "DIGITAL"
+            ],
+            "type": "string"
+          },
+          "urlRecursoDigital": {
+            "type": "string",
+            "nullable": true,
+            "description": "Enlace de acceso cuando el libro es digital."
+          },
+          "categoriaId": {
+            "type": "number",
+            "nullable": true,
+            "description": "ID de la categoría asignada.",
+            "example": 1
+          },
+          "categoria": {
+            "nullable": true,
+            "description": "Información de la categoría del libro.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CategoriaResumenLibroDto"
+              }
+            ]
+          },
+          "autores": {
+            "description": "Lista de autores ordenados empezando por el autor principal.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AutorResumenCatalogoDto"
+            }
+          },
+          "disponibilidad": {
+            "description": "Resumen de disponibilidad en tiempo real.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DisponibilidadTiempoRealDto"
+              }
+            ]
+          },
+          "ubicacionesDisponibles": {
+            "description": "Ubicaciones físicas disponibles en estantería.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UbicacionTopograficaPublicaDto"
+            }
+          },
+          "motivoRecomendacion": {
+            "type": "string",
+            "description": "Razón por la que se sugiere al lector ('MISMO_AUTOR', 'MISMA_CATEGORIA', 'AUTOR_Y_CATEGORIA', 'DESTACADO_CATALOGO').",
+            "example": "AUTOR_Y_CATEGORIA",
+            "enum": [
+              "MISMO_AUTOR",
+              "MISMA_CATEGORIA",
+              "AUTOR_Y_CATEGORIA",
+              "DESTACADO_CATALOGO"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "isbn",
+          "titulo",
+          "subtitulo",
+          "editorial",
+          "anioPublicacion",
+          "edicion",
+          "idioma",
+          "numeroPaginas",
+          "descripcion",
+          "portadaUrl",
+          "formato",
+          "urlRecursoDigital",
+          "categoriaId",
+          "categoria",
+          "autores",
+          "disponibilidad",
+          "ubicacionesDisponibles",
+          "motivoRecomendacion"
+        ]
+      },
+      "CategoriaCatalogoDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "number",
+            "description": "ID de la categoría.",
+            "example": 1
+          },
+          "nombre": {
+            "type": "string",
+            "description": "Nombre de la categoría temática.",
+            "example": "Ingeniería de Software"
+          },
+          "descripcion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Descripción de los temas que abarca la categoría.",
+            "example": "Libros sobre desarrollo, arquitectura y calidad de software."
+          },
+          "totalLibros": {
+            "type": "number",
+            "description": "Cantidad total de libros registrados en esta categoría.",
+            "example": 14
+          }
+        },
+        "required": [
+          "id",
+          "nombre",
+          "descripcion",
+          "totalLibros"
+        ]
+      },
       "PrestamoResumenLectorDto": {
         "type": "object",
         "properties": {
@@ -3199,8 +4400,8 @@
             "example": "ACTIVO",
             "default": "PENDIENTE",
             "enum": [
-              "ACTIVO",
               "PENDIENTE",
+              "ACTIVO",
               "RECHAZADO",
               "SUSPENDIDO",
               "INACTIVO"
@@ -3433,8 +4634,8 @@
             "example": "ACTIVO",
             "default": "PENDIENTE",
             "enum": [
-              "ACTIVO",
               "PENDIENTE",
+              "ACTIVO",
               "RECHAZADO",
               "SUSPENDIDO",
               "INACTIVO"
@@ -4198,8 +5399,8 @@
             "enum": [
               "DEVUELTO",
               "VENCIDO",
-              "EN_TIEMPO",
-              "POR_VENCER"
+              "POR_VENCER",
+              "EN_TIEMPO"
             ],
             "type": "string"
           },
