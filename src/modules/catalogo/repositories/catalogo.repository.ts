@@ -5,7 +5,6 @@ import {
   desc,
   eq,
   exists,
-  ilike,
   inArray,
   ne,
   notInArray,
@@ -110,27 +109,20 @@ export class CatalogoRepository {
 
     if (terminoBusqueda.length > 0) {
       const pattern = `%${terminoBusqueda}%`;
-      const condicionBusqueda = or(
-        ilike(libros.titulo, pattern),
-        ilike(libros.subtitulo, pattern),
-        ilike(libros.isbn, pattern),
-        exists(
-          this.db
-            .select({ autorId: autores.id })
-            .from(librosAutores)
-            .innerJoin(autores, eq(librosAutores.autorId, autores.id))
-            .where(
-              and(
-                eq(librosAutores.libroId, libros.id),
-                ilike(autores.nombreCompleto, pattern),
-              ),
-            ),
-        ),
-      );
+      const condicionBusqueda = sql`${libros.id} IN (
+        SELECT l_match.id
+        FROM libros l_match
+        WHERE l_match.titulo ILIKE ${pattern}
+           OR l_match.subtitulo ILIKE ${pattern}
+           OR l_match.isbn ILIKE ${pattern}
+        UNION
+        SELECT la.libro_id
+        FROM libros_autores la
+        INNER JOIN autores a ON la.autor_id = a.id
+        WHERE a.nombre_completo ILIKE ${pattern}
+      )`;
 
-      if (condicionBusqueda) {
-        conditions.push(condicionBusqueda);
-      }
+      conditions.push(condicionBusqueda);
     }
 
     if (filtro.categoriaId !== undefined) {
