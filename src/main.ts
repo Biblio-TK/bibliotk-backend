@@ -1,14 +1,16 @@
 import { ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { apiReference } from '@scalar/nestjs-api-reference';
 import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { AppModule } from './app.module';
 import type { Env } from './config/env.validation';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const configService = app.get(ConfigService<Env, true>);
 
   app.enableCors({
@@ -17,6 +19,10 @@ async function bootstrap() {
       .split(',')
       .map((origin) => origin.trim()),
     credentials: true,
+  });
+
+  app.useStaticAssets(path.join(process.cwd(), 'public', 'assets'), {
+    prefix: '/assets/',
   });
 
   app.useGlobalPipes(
