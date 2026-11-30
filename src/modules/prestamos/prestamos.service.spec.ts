@@ -595,4 +595,99 @@ describe('PrestamosService', () => {
       ).rejects.toThrow(NotFoundException);
     });
   });
+
+  describe('Soporte de timestamps locales offline (RF-18..20)', () => {
+    it('debe usar timestampEventoLocal como fechaPrestamo y calcular fechaLimite desde esa fecha al crear préstamo offline', async () => {
+      const fechaEventoIso = '2026-11-20T15:30:00.000Z';
+      const expectedFechaPrestamo = new Date(fechaEventoIso);
+      const expectedFechaLimite = new Date(
+        expectedFechaPrestamo.getTime() + 14 * 24 * 60 * 60 * 1000,
+      );
+      const idTx = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+      repository.crearPrestamoEnTransaccion.mockImplementationOnce((input) =>
+        Promise.resolve(
+          buildMockPrestamoRecord({
+            fechaPrestamo: input.fechaPrestamo,
+            fechaLimite: input.fechaLimite,
+            creadoOffline: input.creadoOffline,
+            idTransaccionLocal: input.idTransaccionLocal,
+            fechaSincronizacion: input.fechaSincronizacion,
+          }),
+        ),
+      );
+
+      const res = await service.registrarPrestamo(
+        {
+          identificadorUsuario: mockCredencialQr.qrTokenHash,
+          identificadorEjemplar: mockEjemplar.codigoInventario,
+          creadoOffline: true,
+          idTransaccionLocal: idTx,
+          timestampEventoLocal: fechaEventoIso,
+        },
+        bibliotecarioActor,
+      );
+
+      expect(repository.crearPrestamoEnTransaccion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fechaPrestamo: expectedFechaPrestamo,
+          fechaLimite: expectedFechaLimite,
+          creadoOffline: true,
+          idTransaccionLocal: idTx,
+        }),
+      );
+      expect(res.fechaPrestamo).toBe(fechaEventoIso);
+      expect(res.fechaLimite).toBe(expectedFechaLimite.toISOString());
+    });
+
+    it('debe evaluar retraso contra timestampEventoLocal en devoluciones offline y pasar creadoOffline=true', async () => {
+      const fechaLimite = new Date('2026-11-25T18:00:00.000Z');
+      const fechaDevolucionOffline = '2026-11-24T12:00:00.000Z';
+      const prestamoVencidoEnFechaActual = buildMockPrestamoRecord({
+        estado: 'VENCIDO',
+        fechaPrestamo: new Date('2026-11-11T18:00:00.000Z'),
+        fechaLimite,
+      });
+
+      repository.findDetailedById.mockResolvedValueOnce({
+        prestamo: prestamoVencidoEnFechaActual,
+        lector: mockLector,
+        ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
+        libro: mockLibro,
+        autor: 'Robert C. Martin',
+      });
+
+      repository.devolverPrestamoEnTransaccion.mockImplementationOnce((input) =>
+        Promise.resolve({
+          prestamo: {
+            ...prestamoVencidoEnFechaActual,
+            estado: 'DEVUELTO',
+            fechaDevolucionReal: input.fechaDevolucionReal,
+          },
+          multasGeneradas: [],
+        }),
+      );
+
+      const res = await service.registrarDevolucionPorId(
+        prestamoVencidoEnFechaActual.id,
+        {
+          devueltoConDanos: false,
+          creadoOffline: true,
+          idTransaccionLocal: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          timestampEventoLocal: fechaDevolucionOffline,
+        },
+        bibliotecarioActor,
+      );
+
+      expect(repository.devolverPrestamoEnTransaccion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          fechaDevolucionReal: new Date(fechaDevolucionOffline),
+          multasACrear: [],
+          creadoOffline: true,
+        }),
+      );
+      expect(res.multasGeneradas).toHaveLength(0);
+      expect(res.prestamo.fechaDevolucionReal).toBe(fechaDevolucionOffline);
+    });
+  });
 });

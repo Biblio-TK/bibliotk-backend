@@ -1,6 +1,7 @@
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
+  IsISO8601,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -48,4 +49,12 @@ export class CrearPrestamoDto {
   @IsOptional()
   @IsUUID()
   idTransaccionLocal?: string;
+
+  /**
+   * Marca de tiempo ISO 8601 en la que ocurrió el evento originalmente en la terminal offline (RF-18..20).
+   * @example '2026-11-29T18:30:00.000Z'
+   */
+  @IsOptional()
+  @IsISO8601()
+  timestampEventoLocal?: string;
 }

@@ -81,6 +81,10 @@ export class PrestamosService {
     }
 
     const now = new Date();
+    const fechaPrestamo = this.resolverFechaEvento(
+      dto.timestampEventoLocal,
+      now,
+    );
 
     if (resueltoPorQr) {
       if (!credencialQr || !credencialQr.estaActiva) {
@@ -90,7 +94,7 @@ export class PrestamosService {
       }
       if (
         credencialQr.fechaExpiracion &&
-        credencialQr.fechaExpiracion.getTime() < now.getTime()
+        credencialQr.fechaExpiracion.getTime() < fechaPrestamo.getTime()
       ) {
         throw new ForbiddenException(
           'La credencial digital QR escaneada ha expirado.',
@@ -150,7 +154,6 @@ export class PrestamosService {
         ? usuario.diasPrestamo
         : parametros.diasPrestamoDefault;
 
-    const fechaPrestamo = now;
     const fechaLimite = new Date(
       fechaPrestamo.getTime() + diasPrestamo * MS_PER_DAY,
     );
@@ -263,7 +266,11 @@ export class PrestamosService {
     const parametros =
       await this.prestamosRepository.getConfiguracionParametros();
 
-    const fechaDevolucionReal = new Date();
+    const now = new Date();
+    const fechaDevolucionReal = this.resolverFechaEvento(
+      dto.timestampEventoLocal,
+      now,
+    );
     const diffMs =
       fechaDevolucionReal.getTime() - row.prestamo.fechaLimite.getTime();
     const diasRetraso = diffMs > 0 ? Math.ceil(diffMs / MS_PER_DAY) : 0;
@@ -309,6 +316,7 @@ export class PrestamosService {
         notasDevolucion: dto.notasDevolucion ?? null,
         estadoEjemplarDestino,
         multasACrear,
+        creadoOffline: dto.creadoOffline ?? false,
         direccionIp: meta?.direccionIp ?? null,
         userAgent: meta?.userAgent ?? null,
       });
@@ -646,5 +654,33 @@ export class PrestamosService {
     }
 
     return partes.join(' ');
+  }
+
+  async obtenerPrestamoIdPorTransaccionLocal(
+    idTransaccionLocal: string,
+  ): Promise<string | null> {
+    const existing =
+      await this.prestamosRepository.findByIdTransaccionLocal(
+        idTransaccionLocal,
+      );
+    return existing?.id ?? null;
+  }
+
+  private resolverFechaEvento(
+    timestampEventoLocal: string | undefined,
+    fallback: Date,
+  ): Date {
+    if (!timestampEventoLocal) {
+      return fallback;
+    }
+
+    const parsed = new Date(timestampEventoLocal);
+    if (Number.isNaN(parsed.getTime())) {
+      throw new BadRequestException(
+        'La fecha del evento local (timestampEventoLocal) no es válida.',
+      );
+    }
+
+    return parsed;
   }
 }
