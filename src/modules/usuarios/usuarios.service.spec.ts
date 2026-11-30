@@ -169,7 +169,21 @@ describe('UsuariosService', () => {
   });
 
   describe('dictaminarUsuario', () => {
-    it('debe aprobar un usuario a ACTIVO y generar un qrTokenHash de 64 caracteres hexadecimales', async () => {
+    const mockActorAdmin: AuthenticatedUser = {
+      id: mockAdmin.id,
+      email: mockAdmin.email,
+      matriculaOIdentificador: mockAdmin.matriculaOIdentificador,
+      rol: 'ADMIN',
+    };
+
+    const mockActorLector: AuthenticatedUser = {
+      id: mockLectorPendiente.id,
+      email: mockLectorPendiente.email,
+      matriculaOIdentificador: mockLectorPendiente.matriculaOIdentificador,
+      rol: 'LECTOR',
+    };
+
+    it('debe aprobar un usuario a ACTIVO usando el id del actor autenticado y generar un qrTokenHash de 64 caracteres hexadecimales', async () => {
       const usuarioActivo: UsuarioRecord = {
         ...mockLectorPendiente,
         estado: 'ACTIVO',
@@ -177,9 +191,7 @@ describe('UsuariosService', () => {
         fechaAprobacion: new Date(),
       };
 
-      repository.findById
-        .mockResolvedValueOnce(mockLectorPendiente)
-        .mockResolvedValueOnce(mockAdmin);
+      repository.findById.mockResolvedValueOnce(mockLectorPendiente);
       repository.dictaminarEnTransaccion.mockResolvedValue({
         usuario: usuarioActivo,
         credencialQr: mockCredencialActiva,
@@ -187,52 +199,48 @@ describe('UsuariosService', () => {
 
       const dto: DictaminarUsuarioDto = {
         nuevoEstado: 'ACTIVO',
-        aprobadoPorId: mockAdmin.id,
       };
 
       const result = await service.dictaminarUsuario(
         mockLectorPendiente.id,
         dto,
+        mockActorAdmin,
       );
 
       expect(repository.dictaminarEnTransaccion).toHaveBeenCalledTimes(1);
       const txArgs = repository.dictaminarEnTransaccion.mock.calls[0][0];
       expect(txArgs.nuevoEstado).toBe('ACTIVO');
+      expect(txArgs.aprobadoPorId).toBe(mockActorAdmin.id);
+      expect(txArgs.rolAprobador).toBe('ADMIN');
       expect(txArgs.qrTokenHash).toMatch(/^[a-f0-9]{64}$/);
       expect(result.usuario.estado).toBe('ACTIVO');
       expect(result.credencialQr?.estaActiva).toBe(true);
     });
 
     it('debe lanzar BadRequestException si se rechaza o suspende sin motivoRechazoOSuspension', async () => {
-      repository.findById
-        .mockResolvedValueOnce(mockLectorPendiente)
-        .mockResolvedValueOnce(mockAdmin);
+      repository.findById.mockResolvedValueOnce(mockLectorPendiente);
 
       const dto: DictaminarUsuarioDto = {
         nuevoEstado: 'RECHAZADO',
-        aprobadoPorId: mockAdmin.id,
         motivoRechazoOSuspension: '   ',
       };
 
       await expect(
-        service.dictaminarUsuario(mockLectorPendiente.id, dto),
+        service.dictaminarUsuario(mockLectorPendiente.id, dto, mockActorAdmin),
       ).rejects.toThrow(BadRequestException);
       expect(repository.dictaminarEnTransaccion).not.toHaveBeenCalled();
     });
 
-    it('debe lanzar ForbiddenException si el aprobador tiene rol LECTOR', async () => {
-      repository.findById
-        .mockResolvedValueOnce(mockLectorPendiente)
-        .mockResolvedValueOnce(mockLectorPendiente);
-
+    it('debe lanzar ForbiddenException sin consultar repositorio si el actor autenticado tiene rol LECTOR', async () => {
       const dto: DictaminarUsuarioDto = {
         nuevoEstado: 'ACTIVO',
-        aprobadoPorId: mockLectorPendiente.id,
       };
 
       await expect(
-        service.dictaminarUsuario(mockLectorPendiente.id, dto),
+        service.dictaminarUsuario(mockLectorPendiente.id, dto, mockActorLector),
       ).rejects.toThrow(ForbiddenException);
+      expect(repository.findById).not.toHaveBeenCalled();
+      expect(repository.dictaminarEnTransaccion).not.toHaveBeenCalled();
     });
   });
 

@@ -428,24 +428,18 @@ export class UsuariosService {
   async dictaminarUsuario(
     usuarioId: string,
     dto: DictaminarUsuarioDto,
+    actor: AuthenticatedUser,
   ): Promise<DictamenUsuarioResponseDto> {
+    if (actor.rol !== 'ADMIN' && actor.rol !== 'BIBLIOTECARIO') {
+      throw new ForbiddenException(
+        'Únicamente el personal con rol ADMIN o BIBLIOTECARIO está autorizado para dictaminar cuentas de usuario.',
+      );
+    }
+
     const usuarioObjetivo = await this.usuariosRepository.findById(usuarioId);
     if (!usuarioObjetivo) {
       throw new NotFoundException(
         `No se encontró el usuario con identificador ${usuarioId}.`,
-      );
-    }
-
-    const aprobador = await this.usuariosRepository.findById(dto.aprobadoPorId);
-    if (!aprobador) {
-      throw new NotFoundException(
-        `No se encontró el usuario dictaminador con identificador ${dto.aprobadoPorId}.`,
-      );
-    }
-
-    if (aprobador.rol !== 'ADMIN' && aprobador.rol !== 'BIBLIOTECARIO') {
-      throw new ForbiddenException(
-        'Únicamente el personal con rol ADMIN o BIBLIOTECARIO está autorizado para dictaminar cuentas de usuario.',
       );
     }
 
@@ -484,8 +478,8 @@ export class UsuariosService {
     const resultado = await this.usuariosRepository.dictaminarEnTransaccion({
       usuarioId,
       nuevoEstado: dto.nuevoEstado,
-      aprobadoPorId: aprobador.id,
-      rolAprobador: aprobador.rol,
+      aprobadoPorId: actor.id,
+      rolAprobador: actor.rol,
       motivoRechazoOSuspension:
         dto.nuevoEstado === 'ACTIVO' ? null : motivoNormalizado,
       fechaExpiracionCredencial,

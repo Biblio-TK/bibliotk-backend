@@ -56,15 +56,6 @@ export class DictaminarUsuarioDto {
   nuevoEstado!: EstadoDictamen;
 
   /**
-   * Identificador UUID del administrador o bibliotecario que ejecuta el dictamen.
-   * @example '770e8400-e29b-41d4-a716-446655440099'
-   */
-  @IsUUID('4', {
-    message: 'El campo aprobadoPorId debe ser un UUID v4 válido.',
-  })
-  aprobadoPorId!: string;
-
-  /**
    * Motivo o justificación administrativa (obligatorio cuando nuevoEstado es 'RECHAZADO' o 'SUSPENDIDO').
    * @example 'Comprobante de inscripción ilegible o matrícula no vigente en el semestre actual.'
    */

@@ -124,10 +124,15 @@ describe('UsuariosController', () => {
     expect(result).toEqual(response);
   });
 
-  it('debe delegar PATCH /usuarios/:id/dictaminar a UsuariosService.dictaminarUsuario', async () => {
+  it('debe delegar PATCH /usuarios/:id/dictaminar a UsuariosService.dictaminarUsuario con el actor autenticado', async () => {
+    const mockActor: AuthenticatedUser = {
+      id: '770e8400-e29b-41d4-a716-446655440099',
+      email: 'admin@bibliotk.edu.mx',
+      matriculaOIdentificador: 'ADM-001',
+      rol: 'ADMIN',
+    };
     const dto: DictaminarUsuarioDto = {
       nuevoEstado: 'ACTIVO',
-      aprobadoPorId: '770e8400-e29b-41d4-a716-446655440099',
     };
     const response: DictamenUsuarioResponseDto = {
       usuario: { ...mockUsuarioPublico, estado: 'ACTIVO' },
@@ -146,11 +151,13 @@ describe('UsuariosController', () => {
     const result = await controller.dictaminarUsuario(
       { id: mockUsuarioPublico.id },
       dto,
+      mockActor,
     );
 
     expect(service.dictaminarUsuario).toHaveBeenCalledWith(
       mockUsuarioPublico.id,
       dto,
+      mockActor,
     );
     expect(result).toEqual(response);
   });
@@ -217,6 +224,7 @@ describe('UsuariosController', () => {
   describe('Seguridad JWT y RBAC en credencial y QR (HTTP)', () => {
     let app: INestApplication<App>;
     let jwtService: JwtService;
+    let dictaminarEnTransaccionMock: jest.Mock;
 
     const lectorPropietario: UsuarioRecord = {
       ...mockUsuarioPublico,
@@ -280,6 +288,17 @@ describe('UsuariosController', () => {
     };
 
     beforeAll(async () => {
+      dictaminarEnTransaccionMock = jest.fn(() =>
+        Promise.resolve({
+          usuario: {
+            ...lectorPropietario,
+            estado: 'ACTIVO',
+            aprobadoPorId: usuarioAdmin.id,
+          },
+          credencialQr: credencialActiva,
+        }),
+      );
+
       const moduleFixture: TestingModule = await Test.createTestingModule({
         imports: [
           PassportModule.register({ defaultStrategy: 'jwt' }),
@@ -294,6 +313,10 @@ describe('UsuariosController', () => {
           {
             provide: UsuariosRepository,
             useValue: {
+              findById: jest.fn((id: string) =>
+                Promise.resolve(usuariosPorId[id]),
+              ),
+              dictaminarEnTransaccion: dictaminarEnTransaccionMock,
               findExpedienteCredencialByUsuarioId: jest.fn((id: string) => {
                 const usuario = usuariosPorId[id];
                 if (!usuario) {
@@ -405,6 +428,38 @@ describe('UsuariosController', () => {
           .set('Authorization', `Bearer ${crearToken(actor)}`)
           .expect(200);
       }
+    });
+
+    it('PATCH /usuarios/:id/dictaminar debe rechazar aprobadoPorId en el body (400) y usar el usuario real del JWT', async () => {
+      const server = app.getHttpServer();
+      dictaminarEnTransaccionMock.mockClear();
+
+      await request(server)
+        .patch(`/usuarios/${lectorPropietario.id}/dictaminar`)
+        .set('Authorization', `Bearer ${crearToken(usuarioAdmin)}`)
+        .send({
+          nuevoEstado: 'ACTIVO',
+          aprobadoPorId: usuarioBibliotecario.id,
+        })
+        .expect(400);
+
+      expect(dictaminarEnTransaccionMock).not.toHaveBeenCalled();
+
+      await request(server)
+        .patch(`/usuarios/${lectorPropietario.id}/dictaminar`)
+        .set('Authorization', `Bearer ${crearToken(usuarioAdmin)}`)
+        .send({
+          nuevoEstado: 'ACTIVO',
+        })
+        .expect(200);
+
+      expect(dictaminarEnTransaccionMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          usuarioId: lectorPropietario.id,
+          aprobadoPorId: usuarioAdmin.id,
+          rolAprobador: 'ADMIN',
+        }),
+      );
     });
   });
 });

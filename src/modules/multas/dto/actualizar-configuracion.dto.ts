@@ -1,12 +1,5 @@
 import { Transform } from 'class-transformer';
-import {
-  IsIn,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  IsUUID,
-  MaxLength,
-} from 'class-validator';
+import { IsIn, IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import type { TipoDatoConfiguracion } from '../../../database/schema/multas-auditoria.schema';
 
 export const CLAVES_CONFIGURACION_PERMITIDAS = [
@@ -50,14 +43,6 @@ export class ActualizarConfiguracionDto {
     typeof value === 'string' ? value.trim() : value,
   )
   valor!: string;
-
-  /**
-   * ID del administrador que actualiza el valor.
-   * @example '660e8400-e29b-41d4-a716-446655440001'
-   */
-  @IsOptional()
-  @IsUUID()
-  actualizadoPorId?: string;
 }
 
 export class ParametroConfiguracionDto {

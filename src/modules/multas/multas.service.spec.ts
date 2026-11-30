@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { MultasService } from './multas.service';
@@ -24,6 +25,7 @@ describe('MultasService', () => {
   let findMultaDetalladaByIdMock: jest.Mock;
   let existeUsuarioMock: jest.Mock;
   let findMultasByUsuarioMock: jest.Mock;
+  let actualizarConfiguracionEnTransaccionMock: jest.Mock;
 
   const mockMultaRow: MultaDetalladaRow = {
     multa: {
@@ -77,6 +79,7 @@ describe('MultasService', () => {
     findMultaDetalladaByIdMock = jest.fn();
     existeUsuarioMock = jest.fn();
     findMultasByUsuarioMock = jest.fn();
+    actualizarConfiguracionEnTransaccionMock = jest.fn();
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -101,7 +104,8 @@ describe('MultasService', () => {
             findPaginated: jest.fn(),
             existeUsuario: existeUsuarioMock,
             findMultasByUsuario: findMultasByUsuarioMock,
-            actualizarConfiguracionEnTransaccion: jest.fn(),
+            actualizarConfiguracionEnTransaccion:
+              actualizarConfiguracionEnTransaccionMock,
           },
         },
       ],
@@ -214,26 +218,37 @@ describe('MultasService', () => {
       },
     });
 
-    const result = await service.registrarSancionMaterial({
-      prestamoId: '770e8400-e29b-41d4-a716-446655440002',
-      motivo: 'PERDIDA_MATERIAL',
-      gestionadaPorId: '660e8400-e29b-41d4-a716-446655440009',
-    });
+    const operadorId = '660e8400-e29b-41d4-a716-446655440009';
+    const result = await service.registrarSancionMaterial(
+      {
+        prestamoId: '770e8400-e29b-41d4-a716-446655440002',
+        motivo: 'PERDIDA_MATERIAL',
+      },
+      {
+        usuarioId: operadorId,
+        rolEnMomento: 'BIBLIOTECARIO',
+      },
+    );
 
     expect(registrarSancionMaterialEnTransaccionMock).toHaveBeenCalledWith(
       expect.objectContaining({
         motivo: 'PERDIDA_MATERIAL',
         monto: '450.00',
+        gestionadaPorId: operadorId,
+        rolOperador: 'BIBLIOTECARIO',
       }),
     );
     expect(result.monto).toBe(450);
   });
 
-  it('debe autogenerar folio EFEC-2026-XXXXXX al pagar en efectivo y rechazar multas no pendientes (RF-16, RNF-05)', async () => {
+  it('debe autogenerar folio EFEC-2026-XXXXXX al pagar en efectivo usando el operador de sesión y rechazar multas no pendientes (RF-16, RNF-05)', async () => {
+    const operadorId = '660e8400-e29b-41d4-a716-446655440009';
+
     findMultaByIdMock.mockResolvedValueOnce(mockMultaRow.multa);
     pagarMultaEfectivoEnTransaccionMock.mockResolvedValueOnce({
       ...mockMultaRow.multa,
       estado: 'PAGADA_EFECTIVO',
+      gestionadaPorId: operadorId,
       folioReciboEfectivo: 'EFEC-2026-123456',
     });
     findMultaDetalladaByIdMock.mockResolvedValueOnce({
@@ -241,19 +256,26 @@ describe('MultasService', () => {
       multa: {
         ...mockMultaRow.multa,
         estado: 'PAGADA_EFECTIVO',
+        gestionadaPorId: operadorId,
         folioReciboEfectivo: 'EFEC-2026-123456',
       },
     });
 
-    const pagada = await service.pagarMultaEfectivo(mockMultaRow.multa.id, {
-      gestionadaPorId: '660e8400-e29b-41d4-a716-446655440009',
-    });
+    const pagada = await service.pagarMultaEfectivo(
+      mockMultaRow.multa.id,
+      {},
+      {
+        usuarioId: operadorId,
+        rolEnMomento: 'BIBLIOTECARIO',
+      },
+    );
 
     expect(pagada.estado).toBe('PAGADA_EFECTIVO');
     const llamadaPago = (
       pagarMultaEfectivoEnTransaccionMock.mock
         .calls as PagarMultaEfectivoTxInput[][]
     )[0]?.[0];
+    expect(llamadaPago?.gestionadaPorId).toBe(operadorId);
     expect(llamadaPago?.folioReciboEfectivo).toMatch(/^EFEC-\d{4}-\d{6}$/);
 
     findMultaByIdMock.mockResolvedValueOnce({
@@ -262,9 +284,14 @@ describe('MultasService', () => {
     });
 
     await expect(
-      service.pagarMultaEfectivo(mockMultaRow.multa.id, {
-        gestionadaPorId: '660e8400-e29b-41d4-a716-446655440009',
-      }),
+      service.pagarMultaEfectivo(
+        mockMultaRow.multa.id,
+        {},
+        {
+          usuarioId: operadorId,
+          rolEnMomento: 'BIBLIOTECARIO',
+        },
+      ),
     ).rejects.toThrow(ConflictException);
   });
 
@@ -312,5 +339,145 @@ describe('MultasService', () => {
         valor: 'no-es-numero',
       }),
     ).rejects.toThrow(BadRequestException);
+  });
+
+  it('debe usar exclusivamente contexto.usuarioId en condonarMulta y actualizarConfiguracion', async () => {
+    const operadorId = '660e8400-e29b-41d4-a716-446655440009';
+    const adminId = '770e8400-e29b-41d4-a716-446655440099';
+
+    findMultaByIdMock.mockResolvedValueOnce(mockMultaRow.multa);
+    condonarMultaEnTransaccionMock.mockResolvedValueOnce({
+      ...mockMultaRow.multa,
+      estado: 'CONDONADA',
+      gestionadaPorId: operadorId,
+    });
+    findMultaDetalladaByIdMock.mockResolvedValueOnce({
+      ...mockMultaRow,
+      multa: {
+        ...mockMultaRow.multa,
+        estado: 'CONDONADA',
+        gestionadaPorId: operadorId,
+      },
+    });
+
+    await service.condonarMulta(
+      mockMultaRow.multa.id,
+      { justificacionCondonacion: 'Justificante médico oficial autorizado.' },
+      { usuarioId: operadorId, rolEnMomento: 'BIBLIOTECARIO' },
+    );
+
+    expect(condonarMultaEnTransaccionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        gestionadaPorId: operadorId,
+        rolOperador: 'BIBLIOTECARIO',
+      }),
+    );
+
+    const parametroActual = {
+      clave: 'MONTO_MULTA_DIARIA',
+      valor: '15.00',
+      tipoDato: 'NUMBER',
+      descripcion: 'Tarifa diaria',
+      actualizadoPorId: null,
+      updatedAt: new Date('2026-11-17T10:00:00.000Z'),
+    };
+    obtenerParametroConfiguracionMock.mockResolvedValueOnce(parametroActual);
+    actualizarConfiguracionEnTransaccionMock.mockResolvedValueOnce({
+      ...parametroActual,
+      valor: '20.00',
+      actualizadoPorId: adminId,
+    });
+
+    const actualizado = await service.actualizarConfiguracion(
+      'MONTO_MULTA_DIARIA',
+      { valor: '20.00' },
+      { usuarioId: adminId, rolEnMomento: 'ADMIN' },
+    );
+
+    expect(actualizarConfiguracionEnTransaccionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actualizadoPorId: adminId,
+        rolOperador: 'ADMIN',
+      }),
+    );
+    expect(actualizado.actualizadoPorId).toBe(adminId);
+  });
+
+  it('debe lanzar UnauthorizedException si falta contexto.usuarioId en operaciones mutadoras de multas', async () => {
+    findPrestamoConEjemplarMock.mockResolvedValueOnce({
+      prestamo: {
+        id: '770e8400-e29b-41d4-a716-446655440002',
+        usuarioId: '550e8400-e29b-41d4-a716-446655440000',
+        ejemplarId: '660e8400-e29b-41d4-a716-446655440001',
+        bibliotecarioSalidaId: null,
+        bibliotecarioRecepcionId: null,
+        fechaPrestamo: new Date(),
+        fechaLimite: new Date(),
+        fechaDevolucionReal: null,
+        renovacionesUsadas: 0,
+        estado: 'ACTIVO',
+        devueltoConDanos: false,
+        notasDevolucion: null,
+        creadoOffline: false,
+        idTransaccionLocal: null,
+        fechaSincronizacion: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      ejemplar: {
+        id: '660e8400-e29b-41d4-a716-446655440001',
+        libroId: '990e8400-e29b-41d4-a716-446655440004',
+        codigoInventario: 'BTK-2026-CC0001',
+        signaturaTopografica: 'GENERAL',
+        pasillo: 'A1',
+        estante: 'E1',
+        nivelRepisa: null,
+        adquisicion: 'COMPRA',
+        fechaAdquisicion: '2026-01-01',
+        costoEstimado: '450.00',
+        donadorOProveedor: null,
+        estado: 'PRESTADO',
+        observacionesCondicion: null,
+        registradoPorId: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+
+    await expect(
+      service.registrarSancionMaterial({
+        prestamoId: '770e8400-e29b-41d4-a716-446655440002',
+        motivo: 'PERDIDA_MATERIAL',
+      }),
+    ).rejects.toThrow(UnauthorizedException);
+
+    findMultaByIdMock.mockResolvedValueOnce(mockMultaRow.multa);
+    await expect(
+      service.pagarMultaEfectivo(mockMultaRow.multa.id, {}),
+    ).rejects.toThrow(UnauthorizedException);
+
+    findMultaByIdMock.mockResolvedValueOnce(mockMultaRow.multa);
+    await expect(
+      service.condonarMulta(mockMultaRow.multa.id, {
+        justificacionCondonacion: 'Justificante médico oficial autorizado.',
+      }),
+    ).rejects.toThrow(UnauthorizedException);
+
+    obtenerParametroConfiguracionMock.mockResolvedValueOnce({
+      clave: 'MONTO_MULTA_DIARIA',
+      valor: '15.00',
+      tipoDato: 'NUMBER',
+      descripcion: 'Tarifa diaria',
+      actualizadoPorId: null,
+      updatedAt: new Date(),
+    });
+    await expect(
+      service.actualizarConfiguracion('MONTO_MULTA_DIARIA', { valor: '25.00' }),
+    ).rejects.toThrow(UnauthorizedException);
+
+    expect(registrarSancionMaterialEnTransaccionMock).not.toHaveBeenCalled();
+    expect(pagarMultaEfectivoEnTransaccionMock).not.toHaveBeenCalled();
+    expect(condonarMultaEnTransaccionMock).not.toHaveBeenCalled();
+    expect(actualizarConfiguracionEnTransaccionMock).not.toHaveBeenCalled();
   });
 });

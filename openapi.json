@@ -973,6 +973,9 @@
           "400": {
             "description": "Datos inválidos o falta el motivo de rechazo/suspensión."
           },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
           "403": {
             "description": "Sin permisos para dictaminar."
           },
@@ -4968,12 +4971,6 @@
               "SUSPENDIDO"
             ]
           },
-          "aprobadoPorId": {
-            "type": "string",
-            "description": "Identificador UUID del administrador o bibliotecario que ejecuta el dictamen.",
-            "example": "770e8400-e29b-41d4-a716-446655440099",
-            "format": "uuid"
-          },
           "motivoRechazoOSuspension": {
             "type": "string",
             "nullable": true,
@@ -4989,8 +4986,7 @@
           }
         },
         "required": [
-          "nuevoEstado",
-          "aprobadoPorId"
+          "nuevoEstado"
         ]
       },
       "DictamenUsuarioResponseDto": {
@@ -6151,12 +6147,6 @@
             "example": 250,
             "minimum": 0.01
           },
-          "gestionadaPorId": {
-            "type": "string",
-            "description": "ID del bibliotecario o administrador que registra la multa.",
-            "example": "660e8400-e29b-41d4-a716-446655440001",
-            "format": "uuid"
-          },
           "detallesAdicionales": {
             "type": "string",
             "description": "Descripción del daño o del extravío del ejemplar.",
@@ -6425,12 +6415,6 @@
       "PagarMultaEfectivoDto": {
         "type": "object",
         "properties": {
-          "gestionadaPorId": {
-            "type": "string",
-            "description": "ID del bibliotecario o administrador que recibe el pago.",
-            "example": "660e8400-e29b-41d4-a716-446655440001",
-            "format": "uuid"
-          },
           "folioReciboEfectivo": {
             "type": "string",
             "description": "Folio del recibo de pago en efectivo (se genera automáticamente si no se envía).",
@@ -6442,12 +6426,6 @@
       "CondonarMultaDto": {
         "type": "object",
         "properties": {
-          "gestionadaPorId": {
-            "type": "string",
-            "description": "ID del administrador o bibliotecario que autoriza la condonación.",
-            "example": "660e8400-e29b-41d4-a716-446655440001",
-            "format": "uuid"
-          },
           "justificacionCondonacion": {
             "type": "string",
             "description": "Motivo de la condonación (mínimo 10 caracteres).",
@@ -6584,12 +6562,6 @@
             "description": "Nuevo valor del parámetro.",
             "example": "20.00",
             "maxLength": 255
-          },
-          "actualizadoPorId": {
-            "type": "string",
-            "description": "ID del administrador que actualiza el valor.",
-            "example": "660e8400-e29b-41d4-a716-446655440001",
-            "format": "uuid"
           }
         },
         "required": [
