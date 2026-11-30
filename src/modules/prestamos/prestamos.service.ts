@@ -208,6 +208,16 @@ export class PrestamosService {
       );
     }
 
+    if (
+      !dto.devueltoConDanos &&
+      dto.montoMultaDano !== undefined &&
+      dto.montoMultaDano > 0
+    ) {
+      throw new BadRequestException(
+        'No se puede asignar un monto de multa por daño cuando devueltoConDanos es false.',
+      );
+    }
+
     const parametros =
       await this.prestamosRepository.getConfiguracionParametros();
 
@@ -404,11 +414,13 @@ export class PrestamosService {
   async obtenerPanelLector(
     usuarioId: string,
   ): Promise<PanelLectorPrestamosDto> {
-    const [rows, estadoCirculacion, parametros] = await Promise.all([
-      this.prestamosRepository.findPrestamosByUsuario(usuarioId),
-      this.prestamosRepository.getEstadoCirculacionUsuario(usuarioId),
-      this.prestamosRepository.getConfiguracionParametros(),
-    ]);
+    const [rows, estadoCirculacion, parametros, limiteLibrosUsuario] =
+      await Promise.all([
+        this.prestamosRepository.findPrestamosByUsuario(usuarioId),
+        this.prestamosRepository.getEstadoCirculacionUsuario(usuarioId),
+        this.prestamosRepository.getConfiguracionParametros(),
+        this.prestamosRepository.findLimiteLibrosUsuario(usuarioId),
+      ]);
 
     const mapped = rows.map((row) =>
       this.mapToPrestamoDetalladoDto(row, parametros.maxRenovaciones),
@@ -426,9 +438,13 @@ export class PrestamosService {
       (p) => p.estatusVigencia === 'VENCIDO',
     ).length;
 
+    const limiteConfiguradoUsuario =
+      limiteLibrosUsuario ??
+      (rows.length > 0 ? rows[0].lector.limiteLibros : undefined);
+
     const cupoMaximo =
-      rows.length > 0 && rows[0].lector.limiteLibros > 0
-        ? rows[0].lector.limiteLibros
+      limiteConfiguradoUsuario !== undefined && limiteConfiguradoUsuario >= 0
+        ? limiteConfiguradoUsuario
         : parametros.maxLibrosDefault;
 
     return {
@@ -561,6 +577,14 @@ export class PrestamosService {
       partes.push(
         `Se reportaron daños físicos y el ejemplar pasó a estado ${estadoEjemplarDestino}.`,
       );
+      const tieneMultaDano = multasGeneradas.some(
+        (m) => m.motivo === 'DANO_MATERIAL',
+      );
+      if (!tieneMultaDano) {
+        partes.push(
+          'Advertencia: se registraron daños físicos sin monto de multa asociado; registre la sanción correspondiente si aplica cargo económico.',
+        );
+      }
     } else {
       partes.push(
         `Inspección física aprobada; el ejemplar quedó en estado ${estadoEjemplarDestino}.`,
