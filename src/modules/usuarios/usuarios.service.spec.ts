@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import * as bcrypt from 'bcrypt';
+import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
 import type {
   CredencialQrRecord,
   UsuarioRecord,
@@ -236,7 +237,35 @@ describe('UsuariosService', () => {
   });
 
   describe('obtenerCredencialDigital', () => {
-    it('debe devolver el expediente y la credencial cuando el usuario está ACTIVO y su QR está activo', async () => {
+    const mockActorLector: AuthenticatedUser = {
+      id: mockLectorPendiente.id,
+      email: mockLectorPendiente.email,
+      matriculaOIdentificador: mockLectorPendiente.matriculaOIdentificador,
+      rol: 'LECTOR',
+    };
+
+    const mockOtroLector: AuthenticatedUser = {
+      id: '990e8400-e29b-41d4-a716-446655440099',
+      email: 'otro@universidad.edu.mx',
+      matriculaOIdentificador: '202699999',
+      rol: 'LECTOR',
+    };
+
+    const mockActorAdmin: AuthenticatedUser = {
+      id: mockAdmin.id,
+      email: mockAdmin.email,
+      matriculaOIdentificador: mockAdmin.matriculaOIdentificador,
+      rol: 'ADMIN',
+    };
+
+    const mockActorBibliotecario: AuthenticatedUser = {
+      id: '660e8400-e29b-41d4-a716-446655440088',
+      email: 'bibliotecario@bibliotk.edu.mx',
+      matriculaOIdentificador: 'BIB-001',
+      rol: 'BIBLIOTECARIO',
+    };
+
+    it('debe devolver el expediente y la credencial cuando el propietario está ACTIVO y su QR está activo', async () => {
       repository.findExpedienteCredencialByUsuarioId.mockResolvedValue({
         usuario: { ...mockLectorPendiente, estado: 'ACTIVO' },
         credencialQr: mockCredencialActiva,
@@ -244,12 +273,44 @@ describe('UsuariosService', () => {
 
       const result = await service.obtenerCredencialDigital(
         mockLectorPendiente.id,
+        mockActorLector,
       );
 
       expect(result.usuario.id).toBe(mockLectorPendiente.id);
       expect(result.credencialQr.qrTokenHash).toBe(
         mockCredencialActiva.qrTokenHash,
       );
+    });
+
+    it('debe permitir a ADMIN y BIBLIOTECARIO consultar la credencial de otro usuario', async () => {
+      repository.findExpedienteCredencialByUsuarioId.mockResolvedValue({
+        usuario: { ...mockLectorPendiente, estado: 'ACTIVO' },
+        credencialQr: mockCredencialActiva,
+      });
+
+      const resAdmin = await service.obtenerCredencialDigital(
+        mockLectorPendiente.id,
+        mockActorAdmin,
+      );
+      const resBiblio = await service.obtenerCredencialDigital(
+        mockLectorPendiente.id,
+        mockActorBibliotecario,
+      );
+
+      expect(resAdmin.usuario.id).toBe(mockLectorPendiente.id);
+      expect(resBiblio.usuario.id).toBe(mockLectorPendiente.id);
+    });
+
+    it('debe lanzar ForbiddenException sin consultar repositorio si un LECTOR solicita la credencial de otro usuario', async () => {
+      await expect(
+        service.obtenerCredencialDigital(
+          mockLectorPendiente.id,
+          mockOtroLector,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+      expect(
+        repository.findExpedienteCredencialByUsuarioId,
+      ).not.toHaveBeenCalled();
     });
 
     it('debe lanzar ForbiddenException si el usuario no está ACTIVO', async () => {
@@ -259,7 +320,10 @@ describe('UsuariosService', () => {
       });
 
       await expect(
-        service.obtenerCredencialDigital(mockLectorPendiente.id),
+        service.obtenerCredencialDigital(
+          mockLectorPendiente.id,
+          mockActorLector,
+        ),
       ).rejects.toThrow(ForbiddenException);
     });
   });

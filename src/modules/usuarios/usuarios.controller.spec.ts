@@ -1,4 +1,23 @@
+import { type INestApplication, ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtModule, JwtService } from '@nestjs/jwt';
+import { PassportModule } from '@nestjs/passport';
 import { Test, type TestingModule } from '@nestjs/testing';
+import request from 'supertest';
+import type { App } from 'supertest/types';
+import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../../auth/guards/roles.guard';
+import type {
+  AuthenticatedUser,
+  JwtPayload,
+} from '../../auth/interfaces/jwt-payload.interface';
+import { JwtStrategy } from '../../auth/strategies/jwt.strategy';
+import type {
+  CredencialQrRecord,
+  UsuarioRecord,
+} from '../../database/schema/usuarios.schema';
+import { UsersRepository } from '../../users/users.repository';
+import { CirculacionService } from '../circulacion/circulacion.service';
 import type { CrearSolicitudUsuarioDto } from './dto/crear-solicitud-usuario.dto';
 import type { DictaminarUsuarioDto } from './dto/dictaminar-usuario.dto';
 import type {
@@ -9,8 +28,11 @@ import type {
   UsuarioPublicoDto,
   ValidacionQrMostradorDto,
 } from './dto/filtro-usuarios.dto';
+import { UsuariosRepository } from './repositories/usuarios.repository';
 import { UsuariosController } from './usuarios.controller';
 import { UsuariosService } from './usuarios.service';
+
+const TEST_JWT_SECRET = 'test-secret-bibliotk-jwt-123456';
 
 describe('UsuariosController', () => {
   let controller: UsuariosController;
@@ -134,6 +156,12 @@ describe('UsuariosController', () => {
   });
 
   it('debe delegar GET /usuarios/:id/credencial a UsuariosService.obtenerCredencialDigital', async () => {
+    const mockActor: AuthenticatedUser = {
+      id: mockUsuarioPublico.id,
+      email: mockUsuarioPublico.email,
+      matriculaOIdentificador: mockUsuarioPublico.matriculaOIdentificador,
+      rol: 'LECTOR',
+    };
     const response: ExpedienteCredencialQrDto = {
       usuario: { ...mockUsuarioPublico, estado: 'ACTIVO' },
       credencialQr: {
@@ -148,12 +176,16 @@ describe('UsuariosController', () => {
     };
     service.obtenerCredencialDigital.mockResolvedValue(response);
 
-    const result = await controller.obtenerCredencialDigital({
-      id: mockUsuarioPublico.id,
-    });
+    const result = await controller.obtenerCredencialDigital(
+      {
+        id: mockUsuarioPublico.id,
+      },
+      mockActor,
+    );
 
     expect(service.obtenerCredencialDigital).toHaveBeenCalledWith(
       mockUsuarioPublico.id,
+      mockActor,
     );
     expect(result).toEqual(response);
   });
@@ -180,5 +212,199 @@ describe('UsuariosController', () => {
 
     expect(service.validarTokenQrMostrador).toHaveBeenCalledWith('hash64');
     expect(result).toEqual(response);
+  });
+
+  describe('Seguridad JWT y RBAC en credencial y QR (HTTP)', () => {
+    let app: INestApplication<App>;
+    let jwtService: JwtService;
+
+    const lectorPropietario: UsuarioRecord = {
+      ...mockUsuarioPublico,
+      id: '550e8400-e29b-41d4-a716-446655440000',
+      passwordHash: '$2b$10$hashedPasswordMock',
+      rol: 'LECTOR',
+      estado: 'ACTIVO',
+    };
+
+    const otroLector: UsuarioRecord = {
+      ...lectorPropietario,
+      id: '550e8400-e29b-41d4-a716-446655440002',
+      matriculaOIdentificador: '202699999',
+      email: 'otro.lector@universidad.edu.mx',
+    };
+
+    const usuarioBibliotecario: UsuarioRecord = {
+      ...lectorPropietario,
+      id: '660e8400-e29b-41d4-a716-446655440088',
+      matriculaOIdentificador: 'BIB-001',
+      email: 'bibliotecario@bibliotk.edu.mx',
+      rol: 'BIBLIOTECARIO',
+    };
+
+    const usuarioAdmin: UsuarioRecord = {
+      ...lectorPropietario,
+      id: '770e8400-e29b-41d4-a716-446655440099',
+      matriculaOIdentificador: 'ADM-001',
+      email: 'admin@bibliotk.edu.mx',
+      rol: 'ADMIN',
+    };
+
+    const usuariosPorId: Record<string, UsuarioRecord> = {
+      [lectorPropietario.id]: lectorPropietario,
+      [otroLector.id]: otroLector,
+      [usuarioBibliotecario.id]: usuarioBibliotecario,
+      [usuarioAdmin.id]: usuarioAdmin,
+    };
+
+    const qrTokenValido =
+      '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08';
+
+    const credencialActiva: CredencialQrRecord = {
+      id: '880e8400-e29b-41d4-a716-446655440011',
+      usuarioId: lectorPropietario.id,
+      qrTokenHash: qrTokenValido,
+      estaActiva: true,
+      fechaEmision: new Date('2026-11-02T12:00:00.000Z'),
+      fechaExpiracion: new Date('2028-11-02T12:00:00.000Z'),
+      updatedAt: new Date('2026-11-02T12:00:00.000Z'),
+    };
+
+    const crearToken = (user: UsuarioRecord): string => {
+      const payload: JwtPayload = {
+        sub: user.id,
+        email: user.email,
+        matricula: user.matriculaOIdentificador,
+        rol: user.rol,
+      };
+      return jwtService.sign(payload);
+    };
+
+    beforeAll(async () => {
+      const moduleFixture: TestingModule = await Test.createTestingModule({
+        imports: [
+          PassportModule.register({ defaultStrategy: 'jwt' }),
+          JwtModule.register({ secret: TEST_JWT_SECRET }),
+        ],
+        controllers: [UsuariosController],
+        providers: [
+          UsuariosService,
+          JwtStrategy,
+          JwtAuthGuard,
+          RolesGuard,
+          {
+            provide: UsuariosRepository,
+            useValue: {
+              findExpedienteCredencialByUsuarioId: jest.fn((id: string) => {
+                const usuario = usuariosPorId[id];
+                if (!usuario) {
+                  return Promise.resolve(undefined);
+                }
+                return Promise.resolve({
+                  usuario,
+                  credencialQr: credencialActiva,
+                });
+              }),
+              findByQrTokenHash: jest.fn((token: string) => {
+                if (token !== qrTokenValido) {
+                  return Promise.resolve(undefined);
+                }
+                return Promise.resolve({
+                  usuario: lectorPropietario,
+                  credencialQr: credencialActiva,
+                });
+              }),
+            },
+          },
+          {
+            provide: CirculacionService,
+            useValue: {
+              obtenerEstadoCirculacion: jest.fn(),
+            },
+          },
+          {
+            provide: ConfigService,
+            useValue: {
+              get: jest.fn((key: string) =>
+                key === 'JWT_SECRET' ? TEST_JWT_SECRET : undefined,
+              ),
+            },
+          },
+          {
+            provide: UsersRepository,
+            useValue: {
+              findById: jest.fn((id: string) =>
+                Promise.resolve(usuariosPorId[id] ?? null),
+              ),
+            },
+          },
+        ],
+      }).compile();
+
+      app = moduleFixture.createNestApplication<App>();
+      app.useGlobalPipes(
+        new ValidationPipe({
+          whitelist: true,
+          forbidNonWhitelisted: true,
+          transform: true,
+        }),
+      );
+      await app.init();
+
+      jwtService = moduleFixture.get<JwtService>(JwtService);
+    });
+
+    afterAll(async () => {
+      await app.close();
+    });
+
+    it('GET /usuarios/:id/credencial debe responder 401 sin token y 403 si otro LECTOR la solicita', async () => {
+      const server = app.getHttpServer();
+
+      await request(server)
+        .get(`/usuarios/${lectorPropietario.id}/credencial`)
+        .expect(401);
+
+      await request(server)
+        .get(`/usuarios/${lectorPropietario.id}/credencial`)
+        .set('Authorization', `Bearer ${crearToken(otroLector)}`)
+        .expect(403);
+    });
+
+    it('GET /usuarios/:id/credencial debe responder 200 para el propietario, BIBLIOTECARIO y ADMIN', async () => {
+      const server = app.getHttpServer();
+
+      for (const actor of [
+        lectorPropietario,
+        usuarioBibliotecario,
+        usuarioAdmin,
+      ]) {
+        await request(server)
+          .get(`/usuarios/${lectorPropietario.id}/credencial`)
+          .set('Authorization', `Bearer ${crearToken(actor)}`)
+          .expect(200);
+      }
+    });
+
+    it('GET /usuarios/qr/:token debe responder 401 sin token y 403 para LECTOR', async () => {
+      const server = app.getHttpServer();
+
+      await request(server).get(`/usuarios/qr/${qrTokenValido}`).expect(401);
+
+      await request(server)
+        .get(`/usuarios/qr/${qrTokenValido}`)
+        .set('Authorization', `Bearer ${crearToken(lectorPropietario)}`)
+        .expect(403);
+    });
+
+    it('GET /usuarios/qr/:token debe responder 200 para BIBLIOTECARIO y ADMIN', async () => {
+      const server = app.getHttpServer();
+
+      for (const actor of [usuarioBibliotecario, usuarioAdmin]) {
+        await request(server)
+          .get(`/usuarios/qr/${qrTokenValido}`)
+          .set('Authorization', `Bearer ${crearToken(actor)}`)
+          .expect(200);
+      }
+    });
   });
 });

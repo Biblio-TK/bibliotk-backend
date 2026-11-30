@@ -49,6 +49,7 @@ import {
 import { UsuariosService } from './usuarios.service';
 
 const ROLES_GESTION_PADRON = ['ADMIN', 'BIBLIOTECARIO'] as const;
+const ROLES_TODOS_AUTENTICADOS = ['ADMIN', 'BIBLIOTECARIO', 'LECTOR'] as const;
 
 @ApiTags('Usuarios')
 @Controller('usuarios')
@@ -343,7 +344,10 @@ export class UsuariosController {
    * Obtiene la credencial digital QR activa de un usuario.
    */
   @Get(':id/credencial')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(...ROLES_TODOS_AUTENTICADOS)
   @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
   @ApiOperation({
     operationId: 'obtenerCredencialDigital',
     summary: 'Obtener credencial digital',
@@ -354,23 +358,31 @@ export class UsuariosController {
     description: 'Expediente y credencial digital del usuario.',
     type: ExpedienteCredencialQrDto,
   })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
   @ApiForbiddenResponse({
-    description: 'Usuario no activo o credencial inactiva/expirada.',
+    description:
+      'Sin permisos para consultar esta credencial, usuario no activo o credencial inactiva/expirada.',
   })
   @ApiNotFoundResponse({
     description: 'Usuario o credencial no encontrada.',
   })
   async obtenerCredencialDigital(
     @Param() params: UsuarioIdParamDto,
+    @CurrentUser() actor: AuthenticatedUser,
   ): Promise<ExpedienteCredencialQrDto> {
-    return this.usuariosService.obtenerCredencialDigital(params.id);
+    return this.usuariosService.obtenerCredencialDigital(params.id, actor);
   }
 
   /**
    * Valida un código QR escaneado y devuelve los datos del lector.
    */
   @Get('qr/:token')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(...ROLES_GESTION_PADRON)
   @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
   @ApiOperation({
     operationId: 'validarTokenQrMostrador',
     summary: 'Validar código QR',
@@ -381,8 +393,12 @@ export class UsuariosController {
     description: 'Código QR válido.',
     type: ValidacionQrMostradorDto,
   })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
   @ApiForbiddenResponse({
-    description: 'Credencial inactiva/expirada o cuenta no activa.',
+    description:
+      'Sin permisos para validar credenciales en mostrador, credencial inactiva/expirada o cuenta no activa.',
   })
   @ApiNotFoundResponse({
     description: 'Código QR no encontrado.',

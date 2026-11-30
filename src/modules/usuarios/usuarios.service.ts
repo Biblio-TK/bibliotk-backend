@@ -500,7 +500,18 @@ export class UsuariosService {
 
   async obtenerCredencialDigital(
     usuarioId: string,
+    actor: AuthenticatedUser,
   ): Promise<ExpedienteCredencialQrDto> {
+    if (
+      actor.rol !== 'ADMIN' &&
+      actor.rol !== 'BIBLIOTECARIO' &&
+      actor.id !== usuarioId
+    ) {
+      throw new ForbiddenException(
+        'No cuenta con permisos para consultar la credencial digital de otro usuario.',
+      );
+    }
+
     const { usuario, credencialQr } =
       await this.obtenerExpedienteCredencialVigente(usuarioId);
 
