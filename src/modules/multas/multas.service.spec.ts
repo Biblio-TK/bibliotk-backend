@@ -114,8 +114,46 @@ describe('MultasService', () => {
     service = module.get<MultasService>(MultasService);
   });
 
-  afterEach(() => {
-    service.onModuleDestroy();
+  it('debe evitar ejecuciones simultáneas de sincronizarRetrasos mediante bloqueo de ejecución única', async () => {
+    let resolverConsulta!: (value: unknown[]) => void;
+    const consultaDiferida = new Promise<unknown[]>((resolve) => {
+      resolverConsulta = resolve;
+    });
+
+    obtenerParametroConfiguracionMock.mockResolvedValue({
+      clave: 'MONTO_MULTA_DIARIA',
+      valor: '15.00',
+      tipoDato: 'NUMBER',
+      descripcion: 'Tarifa diaria',
+      actualizadoPorId: null,
+      updatedAt: new Date(),
+    });
+    findPrestamosVencidosSinDevolverMock.mockReturnValue(consultaDiferida);
+    sincronizarRetrasosEnTransaccionMock.mockResolvedValue({
+      prestamosMarcadosVencidos: 0,
+      multasCreadas: 0,
+      multasActualizadas: 0,
+    });
+
+    const primeraLlamada = service.ejecutarCronRetrasosMedianoche();
+    const segundaLlamada = service.sincronizarRetrasos();
+
+    resolverConsulta([]);
+    const [res1, res2] = await Promise.all([primeraLlamada, segundaLlamada]);
+
+    expect(res1).toEqual(res2);
+    expect(findPrestamosVencidosSinDevolverMock).toHaveBeenCalledTimes(1);
+    expect(sincronizarRetrasosEnTransaccionMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('debe ejecutar sincronización segura en onApplicationBootstrap sin lanzar excepción ante fallo de BD', async () => {
+    obtenerParametroConfiguracionMock.mockRejectedValueOnce(
+      new Error('DB temporalmente no disponible'),
+    );
+
+    expect(() => service.onApplicationBootstrap()).not.toThrow();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(obtenerParametroConfiguracionMock).toHaveBeenCalledTimes(1);
   });
 
   it('debe sincronizar préstamos vencidos calculando días de retraso y tarifa de configuracion_sistema (RF-14)', async () => {

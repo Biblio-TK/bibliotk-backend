@@ -6,17 +6,16 @@ import {
   InternalServerErrorException,
   Logger,
   NotFoundException,
-  OnModuleDestroy,
-  OnModuleInit,
+  OnApplicationBootstrap,
   UnauthorizedException,
 } from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
 import { randomInt } from 'node:crypto';
 import type {
   ConfiguracionSistemaRecord,
   TipoDatoConfiguracion,
 } from '../../database/schema/multas-auditoria.schema';
 import type { ContextoAuditoriaRequest } from '../auditoria/interfaces/auditoria.interface';
-import { Cron, CronExpression } from './decorators/cron.decorator';
 import {
   CLAVES_CONFIGURACION_PERMITIDAS,
   type ActualizarConfiguracionDto,
@@ -42,26 +41,23 @@ const MS_PER_DAY = 86_400_000;
 const TARIFA_MULTA_DIARIA_DEFAULT = 15.0;
 
 @Injectable()
-export class MultasService implements OnModuleInit, OnModuleDestroy {
+export class MultasService implements OnApplicationBootstrap {
   private readonly logger = new Logger(MultasService.name);
-  private midnightTimeout: NodeJS.Timeout | null = null;
-  private dailyInterval: NodeJS.Timeout | null = null;
+  private sincronizacionEnCurso: Promise<ResultadoSincronizacionRetrasosDto> | null =
+    null;
 
   constructor(private readonly multasRepository: MultasRepository) {}
 
-  onModuleInit(): void {
-    this.programarEjecucionMedianoche();
-  }
-
-  onModuleDestroy(): void {
-    if (this.midnightTimeout) {
-      clearTimeout(this.midnightTimeout);
-      this.midnightTimeout = null;
-    }
-    if (this.dailyInterval) {
-      clearInterval(this.dailyInterval);
-      this.dailyInterval = null;
-    }
+  onApplicationBootstrap(): void {
+    void this.sincronizarRetrasos().catch((error: unknown) => {
+      const msg =
+        error instanceof Error
+          ? error.message
+          : 'Error desconocido al sincronizar retrasos al iniciar';
+      this.logger.error(
+        `No se pudo completar el barrido inicial de retrasos: ${msg}`,
+      );
+    });
   }
 
   /**
@@ -76,9 +72,30 @@ export class MultasService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Detecta préstamos vencidos y calcula sus multas por retraso usando la tarifa configurada.
+   * Detecta préstamos vencidos y calcula sus multas por retraso usando la tarifa configurada,
+   * garantizando ejecución única ante disparos simultáneos.
    */
   async sincronizarRetrasos(
+    contexto?: ContextoAuditoriaRequest,
+  ): Promise<ResultadoSincronizacionRetrasosDto> {
+    if (this.sincronizacionEnCurso) {
+      this.logger.warn(
+        'Ya existe una sincronización de retrasos en ejecución; reutilizando el proceso activo.',
+      );
+      return this.sincronizacionEnCurso;
+    }
+
+    const ejecucion = this.ejecutarSincronizacionRetrasos(contexto).finally(
+      () => {
+        this.sincronizacionEnCurso = null;
+      },
+    );
+
+    this.sincronizacionEnCurso = ejecucion;
+    return ejecucion;
+  }
+
+  private async ejecutarSincronizacionRetrasos(
     contexto?: ContextoAuditoriaRequest,
   ): Promise<ResultadoSincronizacionRetrasosDto> {
     const ahora = new Date();
@@ -589,47 +606,5 @@ export class MultasService implements OnModuleInit, OnModuleDestroy {
       actualizadoPorId: row.actualizadoPorId,
       updatedAt: row.updatedAt.toISOString(),
     };
-  }
-
-  private programarEjecucionMedianoche(): void {
-    const ahora = new Date();
-    const proximaMedianoche = new Date(
-      ahora.getFullYear(),
-      ahora.getMonth(),
-      ahora.getDate() + 1,
-      0,
-      0,
-      0,
-      0,
-    );
-    const msHastaMedianoche = Math.max(
-      1000,
-      proximaMedianoche.getTime() - ahora.getTime(),
-    );
-
-    this.midnightTimeout = setTimeout(() => {
-      void this.ejecutarCronRetrasosMedianoche().catch((error: unknown) => {
-        const msg =
-          error instanceof Error ? error.message : 'Error desconocido en Cron';
-        this.logger.error(
-          `Error en ejecución programada de multas a medianoche: ${msg}`,
-        );
-      });
-
-      this.dailyInterval = setInterval(() => {
-        void this.ejecutarCronRetrasosMedianoche().catch((error: unknown) => {
-          const msg =
-            error instanceof Error
-              ? error.message
-              : 'Error desconocido en Cron';
-          this.logger.error(
-            `Error en ejecución programada de multas a medianoche: ${msg}`,
-          );
-        });
-      }, MS_PER_DAY);
-      this.dailyInterval.unref?.();
-    }, msHastaMedianoche);
-
-    this.midnightTimeout.unref?.();
   }
 }
