@@ -8,16 +8,23 @@ import {
   Patch,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiBearerAuth,
   ApiConflictResponse,
   ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../../auth/guards/roles.guard';
 import { BooksService } from './books.service';
 import {
   BookCopyDto,
@@ -33,7 +40,12 @@ import {
   UpdateCopyStatusDto,
 } from './dto/update-copy-status.dto';
 
+const ROLES_GESTION_INVENTARIO = ['ADMIN', 'BIBLIOTECARIO'] as const;
+
 @ApiTags('Libros')
+@ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(...ROLES_GESTION_INVENTARIO)
 @Controller('libros')
 export class BooksController {
   constructor(private readonly booksService: BooksService) {}
@@ -56,6 +68,12 @@ export class BooksController {
   })
   @ApiBadRequestResponse({
     description: 'El formato del ISBN proporcionado no es válido.',
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
+  @ApiForbiddenResponse({
+    description: 'Sin permisos para gestionar el inventario bibliográfico.',
   })
   async lookupByIsbn(
     @Param() params: IsbnParamDto,
@@ -82,6 +100,12 @@ export class BooksController {
   @ApiBadRequestResponse({
     description: 'Datos de entrada inválidos en el formulario de inventario.',
   })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
+  @ApiForbiddenResponse({
+    description: 'Sin permisos para gestionar el inventario bibliográfico.',
+  })
   @ApiConflictResponse({
     description:
       'Conflicto de unicidad en el código ISBN o en los códigos de inventario generados.',
@@ -107,6 +131,12 @@ export class BooksController {
     description: 'Listado paginado del inventario bibliográfico.',
     type: PaginatedInventoryResponseDto,
   })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
+  @ApiForbiddenResponse({
+    description: 'Sin permisos para gestionar el inventario bibliográfico.',
+  })
   async getInventory(
     @Query() query: InventoryQueryDto,
   ): Promise<PaginatedInventoryResponseDto> {
@@ -130,6 +160,12 @@ export class BooksController {
   })
   @ApiBadRequestResponse({
     description: 'Identificador UUID inválido o cuerpo de actualización vacío.',
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
+  @ApiForbiddenResponse({
+    description: 'Sin permisos para gestionar el inventario bibliográfico.',
   })
   @ApiNotFoundResponse({
     description: 'No existe un ejemplar físico con el ID especificado.',

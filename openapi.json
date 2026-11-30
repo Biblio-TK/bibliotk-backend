@@ -120,8 +120,19 @@
           },
           "400": {
             "description": "El formato del ISBN proporcionado no es válido."
+          },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "403": {
+            "description": "Sin permisos para gestionar el inventario bibliográfico."
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "Autocompletar metadatos por ISBN",
         "tags": [
           "Libros"
@@ -157,10 +168,21 @@
           "400": {
             "description": "Datos de entrada inválidos en el formulario de inventario."
           },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "403": {
+            "description": "Sin permisos para gestionar el inventario bibliográfico."
+          },
           "409": {
             "description": "Conflicto de unicidad en el código ISBN o en los códigos de inventario generados."
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "Registrar libro y lote de ejemplares",
         "tags": [
           "Libros"
@@ -275,8 +297,19 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "403": {
+            "description": "Sin permisos para gestionar el inventario bibliográfico."
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "Listar inventario de libros",
         "tags": [
           "Libros"
@@ -324,10 +357,21 @@
           "400": {
             "description": "Identificador UUID inválido o cuerpo de actualización vacío."
           },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "403": {
+            "description": "Sin permisos para gestionar el inventario bibliográfico."
+          },
           "404": {
             "description": "No existe un ejemplar físico con el ID especificado."
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "Actualizar estado o ubicación de ejemplar",
         "tags": [
           "Libros"
@@ -1161,13 +1205,21 @@
               }
             }
           },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
           "403": {
-            "description": "Usuario no activo o credencial inactiva/expirada."
+            "description": "Sin permisos para consultar esta credencial, usuario no activo o credencial inactiva/expirada."
           },
           "404": {
             "description": "Usuario o credencial no encontrada."
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "Obtener credencial digital",
         "tags": [
           "Usuarios"
@@ -1202,13 +1254,21 @@
               }
             }
           },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
           "403": {
-            "description": "Credencial inactiva/expirada o cuenta no activa."
+            "description": "Sin permisos para validar credenciales en mostrador, credencial inactiva/expirada o cuenta no activa."
           },
           "404": {
             "description": "Código QR no encontrado."
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "Validar código QR",
         "tags": [
           "Usuarios"
