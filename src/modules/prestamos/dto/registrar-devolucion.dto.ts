@@ -1,6 +1,7 @@
 import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsISO8601,
   IsIn,
   IsNotEmpty,
   IsNumber,
@@ -68,6 +69,30 @@ export class RegistrarDevolucionDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   montoMultaDano?: number;
+
+  /**
+   * Indica si la devolución se capturó originalmente en modo offline en IndexedDB (RF-18..20).
+   * @example false
+   */
+  @IsOptional()
+  @IsBoolean()
+  creadoOffline?: boolean;
+
+  /**
+   * UUID único generado localmente durante el modo offline para trazabilidad e idempotencia.
+   * @example '550e8400-e29b-41d4-a716-446655440000'
+   */
+  @IsOptional()
+  @IsUUID()
+  idTransaccionLocal?: string;
+
+  /**
+   * Marca de tiempo ISO 8601 en la que se recibió el material originalmente en la terminal offline.
+   * @example '2026-11-29T18:30:00.000Z'
+   */
+  @IsOptional()
+  @IsISO8601()
+  timestampEventoLocal?: string;
 }
 
 export class RegistrarDevolucionPorEjemplarDto extends RegistrarDevolucionDto {

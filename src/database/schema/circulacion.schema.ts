@@ -1,12 +1,15 @@
-import { relations } from 'drizzle-orm';
+import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   integer,
+  jsonb,
   pgEnum,
   pgTable,
   text,
   timestamp,
   uuid,
+  varchar,
 } from 'drizzle-orm/pg-core';
 import { ejemplares } from './books.schema';
 import {
@@ -61,7 +64,7 @@ export const prestamos = pgTable('prestamos', {
   devueltoConDanos: boolean('devuelto_con_danos').notNull().default(false),
   notasDevolucion: text('notas_devolucion'),
   creadoOffline: boolean('creado_offline').notNull().default(false),
-  idTransaccionLocal: uuid('id_transaccion_local'),
+  idTransaccionLocal: uuid('id_transaccion_local').unique(),
   fechaSincronizacion: timestamp('fecha_sincronizacion', {
     withTimezone: true,
   }),
@@ -98,6 +101,60 @@ export const prestamosRelations = relations(prestamos, ({ one, many }) => ({
 
 export type PrestamoRecord = typeof prestamos.$inferSelect;
 export type NuevoPrestamoRecord = typeof prestamos.$inferInsert;
+
+export const TIPOS_OPERACION_SYNC_OFFLINE = ['PRESTAMO', 'DEVOLUCION'] as const;
+
+export type TipoOperacionSyncOffline =
+  (typeof TIPOS_OPERACION_SYNC_OFFLINE)[number];
+
+export const colaSincronizacionOffline = pgTable(
+  'cola_sincronizacion_offline',
+  {
+    id: uuid('id').defaultRandom().primaryKey().notNull(),
+    idTransaccionLocal: uuid('id_transaccion_local').unique().notNull(),
+    terminalOrigen: varchar('terminal_origen', { length: 100 }).notNull(),
+    bibliotecarioId: uuid('bibliotecario_id').references(() => usuarios.id, {
+      onDelete: 'set null',
+    }),
+    tipoOperacion: varchar('tipo_operacion', { length: 50 })
+      .$type<TipoOperacionSyncOffline>()
+      .notNull(),
+    payloadDatos: jsonb('payload_datos')
+      .$type<Record<string, unknown>>()
+      .notNull(),
+    timestampEventoLocal: timestamp('timestamp_evento_local', {
+      withTimezone: true,
+    }).notNull(),
+    sincronizadoExitosamente: boolean('sincronizado_exitosamente')
+      .notNull()
+      .default(true),
+    mensajeErrorConflicto: text('mensaje_error_conflicto'),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    check(
+      'chk_cola_sync_tipo_operacion',
+      sql`${table.tipoOperacion} IN ('PRESTAMO', 'DEVOLUCION')`,
+    ),
+  ],
+);
+
+export const colaSincronizacionOfflineRelations = relations(
+  colaSincronizacionOffline,
+  ({ one }) => ({
+    bibliotecario: one(usuarios, {
+      fields: [colaSincronizacionOffline.bibliotecarioId],
+      references: [usuarios.id],
+    }),
+  }),
+);
+
+export type ColaSincronizacionOfflineRecord =
+  typeof colaSincronizacionOffline.$inferSelect;
+export type NuevaColaSincronizacionOfflineRecord =
+  typeof colaSincronizacionOffline.$inferInsert;
 
 export {
   configuracionSistema,

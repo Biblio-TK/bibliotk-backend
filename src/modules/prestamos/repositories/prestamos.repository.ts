@@ -100,6 +100,7 @@ export interface DevolverPrestamoTxInput {
   notasDevolucion: string | null;
   estadoEjemplarDestino: EstadoEjemplar;
   multasACrear: MultaCrearInput[];
+  creadoOffline?: boolean;
   direccionIp?: string | null;
   userAgent?: string | null;
 }
@@ -440,6 +441,9 @@ export class PrestamosRepository {
           bibliotecarioRecepcionId: input.bibliotecarioRecepcionId,
           devueltoConDanos: input.devueltoConDanos,
           notasDevolucion: input.notasDevolucion,
+          fechaSincronizacion: input.creadoOffline
+            ? new Date()
+            : (prestamoAnterior?.fechaSincronizacion ?? null),
           updatedAt: now,
         })
         .where(eq(prestamos.id, input.prestamoId))
@@ -517,7 +521,11 @@ export class PrestamosRepository {
       await tx.insert(logsSistema).values({
         usuarioId: input.bibliotecarioRecepcionId,
         rolEnMomento: input.actorRol,
-        nivel: huboIncidencia ? 'WARNING' : 'INFO',
+        nivel: input.creadoOffline
+          ? 'SYNC_OFFLINE'
+          : huboIncidencia
+            ? 'WARNING'
+            : 'INFO',
         modulo: 'PRESTAMOS',
         accion: 'REGISTRAR_DEVOLUCION',
         entidadAfectada: 'prestamos',
