@@ -44,14 +44,6 @@ export class CrearMultaMaterialDto {
   monto?: number;
 
   /**
-   * ID del bibliotecario o administrador que registra la multa.
-   * @example '660e8400-e29b-41d4-a716-446655440001'
-   */
-  @IsOptional()
-  @IsUUID()
-  gestionadaPorId?: string;
-
-  /**
    * Descripción del daño o del extravío del ejemplar.
    * @example 'Páginas desprendidas y humedad en la cubierta trasera.'
    */

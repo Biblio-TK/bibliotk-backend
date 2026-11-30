@@ -122,7 +122,7 @@ export class MultasController {
   })
   async registrarSancionMaterial(
     @Body() dto: CrearMultaMaterialDto,
-    @CurrentUser() actor?: AuthenticatedUser,
+    @CurrentUser() actor: AuthenticatedUser,
     @Req() req?: Request,
   ): Promise<MultaDetalladaDto> {
     return this.multasService.registrarSancionMaterial(
@@ -165,7 +165,7 @@ export class MultasController {
   async pagarMultaEfectivo(
     @Param() params: MultaIdParamDto,
     @Body() dto: PagarMultaEfectivoDto,
-    @CurrentUser() actor?: AuthenticatedUser,
+    @CurrentUser() actor: AuthenticatedUser,
     @Req() req?: Request,
   ): Promise<MultaDetalladaDto> {
     return this.multasService.pagarMultaEfectivo(
@@ -209,7 +209,7 @@ export class MultasController {
   async condonarMulta(
     @Param() params: MultaIdParamDto,
     @Body() dto: CondonarMultaDto,
-    @CurrentUser() actor?: AuthenticatedUser,
+    @CurrentUser() actor: AuthenticatedUser,
     @Req() req?: Request,
   ): Promise<MultaDetalladaDto> {
     return this.multasService.condonarMulta(
@@ -307,7 +307,7 @@ export class MultasController {
   async actualizarConfiguracion(
     @Param() params: ClaveConfiguracionParamDto,
     @Body() dto: ActualizarConfiguracionDto,
-    @CurrentUser() actor?: AuthenticatedUser,
+    @CurrentUser() actor: AuthenticatedUser,
     @Req() req?: Request,
   ): Promise<ParametroConfiguracionDto> {
     return this.multasService.actualizarConfiguracion(

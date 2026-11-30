@@ -196,6 +196,9 @@ export class UsuariosController {
   @ApiBadRequestResponse({
     description: 'Datos inválidos o falta el motivo de rechazo/suspensión.',
   })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
   @ApiForbiddenResponse({
     description: 'Sin permisos para dictaminar.',
   })
@@ -205,8 +208,9 @@ export class UsuariosController {
   async dictaminarUsuario(
     @Param() params: UsuarioIdParamDto,
     @Body() dto: DictaminarUsuarioDto,
+    @CurrentUser() actor: AuthenticatedUser,
   ): Promise<DictamenUsuarioResponseDto> {
-    return this.usuariosService.dictaminarUsuario(params.id, dto);
+    return this.usuariosService.dictaminarUsuario(params.id, dto, actor);
   }
 
   /**

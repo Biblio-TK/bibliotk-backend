@@ -8,6 +8,7 @@ import {
   NotFoundException,
   OnModuleDestroy,
   OnModuleInit,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { randomInt } from 'node:crypto';
 import type {
@@ -161,7 +162,13 @@ export class MultasService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    const gestionadaPorId = dto.gestionadaPorId ?? contexto?.usuarioId ?? null;
+    const gestionadaPorId = contexto?.usuarioId ?? null;
+
+    if (!gestionadaPorId) {
+      throw new UnauthorizedException(
+        'Se requiere una sesión autenticada para registrar una sanción material.',
+      );
+    }
 
     const multaCreada =
       await this.multasRepository.registrarSancionMaterialEnTransaccion({
@@ -201,11 +208,11 @@ export class MultasService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    const gestionadaPorId = dto.gestionadaPorId ?? contexto?.usuarioId ?? null;
+    const gestionadaPorId = contexto?.usuarioId ?? null;
 
     if (!gestionadaPorId) {
-      throw new BadRequestException(
-        'Se requiere el identificador del bibliotecario o administrador (gestionadaPorId) que recibe el pago en efectivo.',
+      throw new UnauthorizedException(
+        'Se requiere una sesión autenticada para registrar el pago en efectivo de una multa.',
       );
     }
 
@@ -248,11 +255,11 @@ export class MultasService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    const gestionadaPorId = dto.gestionadaPorId ?? contexto?.usuarioId ?? null;
+    const gestionadaPorId = contexto?.usuarioId ?? null;
 
     if (!gestionadaPorId) {
-      throw new BadRequestException(
-        'Se requiere el identificador del administrador o bibliotecario (gestionadaPorId) que autoriza la condonación.',
+      throw new UnauthorizedException(
+        'Se requiere una sesión autenticada para autorizar la condonación de una multa.',
       );
     }
 
@@ -383,8 +390,13 @@ export class MultasService implements OnModuleInit, OnModuleDestroy {
       parametroActual.tipoDato as TipoDatoConfiguracion,
     );
 
-    const actualizadoPorId =
-      dto.actualizadoPorId ?? contexto?.usuarioId ?? null;
+    const actualizadoPorId = contexto?.usuarioId ?? null;
+
+    if (!actualizadoPorId) {
+      throw new UnauthorizedException(
+        'Se requiere una sesión autenticada para modificar la configuración del sistema.',
+      );
+    }
 
     const actualizado =
       await this.multasRepository.actualizarConfiguracionEnTransaccion({
