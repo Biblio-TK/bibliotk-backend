@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { ConflictException, Inject, Injectable } from '@nestjs/common';
 import {
   and,
   desc,
@@ -309,65 +309,106 @@ export class PrestamosRepository {
     return defaults;
   }
 
+  async findLimiteLibrosUsuario(
+    usuarioId: string,
+  ): Promise<number | undefined> {
+    const [row] = await this.db
+      .select({ limiteLibros: usuarios.limiteLibros })
+      .from(usuarios)
+      .where(eq(usuarios.id, usuarioId))
+      .limit(1);
+
+    return row?.limiteLibros;
+  }
+
   async crearPrestamoEnTransaccion(
     input: CrearPrestamoTxInput,
   ): Promise<PrestamoRecord> {
-    return this.db.transaction(async (tx) => {
-      const now = new Date();
+    try {
+      return await this.db.transaction(async (tx) => {
+        const now = new Date();
 
-      const [prestamoCreado] = await tx
-        .insert(prestamos)
-        .values({
-          usuarioId: input.usuarioId,
-          ejemplarId: input.ejemplarId,
-          bibliotecarioSalidaId: input.bibliotecarioSalidaId,
-          fechaPrestamo: input.fechaPrestamo,
-          fechaLimite: input.fechaLimite,
-          renovacionesUsadas: 0,
-          estado: 'ACTIVO',
-          devueltoConDanos: false,
-          creadoOffline: input.creadoOffline,
-          idTransaccionLocal: input.idTransaccionLocal,
-          fechaSincronizacion: input.fechaSincronizacion,
-          updatedAt: now,
-        })
-        .returning();
+        const updatedCopies = await tx
+          .update(ejemplares)
+          .set({
+            estado: 'PRESTADO',
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(ejemplares.id, input.ejemplarId),
+              eq(ejemplares.estado, 'DISPONIBLE'),
+            ),
+          )
+          .returning({ id: ejemplares.id });
 
-      await tx
-        .update(ejemplares)
-        .set({
-          estado: 'PRESTADO',
-          updatedAt: now,
-        })
-        .where(eq(ejemplares.id, input.ejemplarId));
+        if (updatedCopies.length === 0) {
+          throw new ConflictException(
+            'El ejemplar ya no se encuentra disponible para préstamo.',
+          );
+        }
 
-      await tx.insert(logsSistema).values({
-        usuarioId: input.actorId,
-        rolEnMomento: input.actorRol,
-        nivel: input.creadoOffline ? 'SYNC_OFFLINE' : 'INFO',
-        modulo: 'PRESTAMOS',
-        accion: 'REGISTRAR_PRESTAMO',
-        entidadAfectada: 'prestamos',
-        entidadId: prestamoCreado.id,
-        datosAnteriores: {
-          ejemplarId: input.ejemplarId,
-          estadoEjemplar: 'DISPONIBLE',
-        },
-        datosNuevos: {
-          prestamoId: prestamoCreado.id,
-          usuarioId: prestamoCreado.usuarioId,
-          ejemplarId: prestamoCreado.ejemplarId,
-          fechaPrestamo: prestamoCreado.fechaPrestamo,
-          fechaLimite: prestamoCreado.fechaLimite,
-          estado: prestamoCreado.estado,
-          estadoEjemplar: 'PRESTADO',
-        },
-        detallesAdicionales:
-          'Salida de material registrada y disponibilidad del ejemplar actualizada a PRESTADO.',
+        const [prestamoCreado] = await tx
+          .insert(prestamos)
+          .values({
+            usuarioId: input.usuarioId,
+            ejemplarId: input.ejemplarId,
+            bibliotecarioSalidaId: input.bibliotecarioSalidaId,
+            fechaPrestamo: input.fechaPrestamo,
+            fechaLimite: input.fechaLimite,
+            renovacionesUsadas: 0,
+            estado: 'ACTIVO',
+            devueltoConDanos: false,
+            creadoOffline: input.creadoOffline,
+            idTransaccionLocal: input.idTransaccionLocal,
+            fechaSincronizacion: input.fechaSincronizacion,
+            updatedAt: now,
+          })
+          .returning();
+
+        await tx.insert(logsSistema).values({
+          usuarioId: input.actorId,
+          rolEnMomento: input.actorRol,
+          nivel: input.creadoOffline ? 'SYNC_OFFLINE' : 'INFO',
+          modulo: 'PRESTAMOS',
+          accion: 'REGISTRAR_PRESTAMO',
+          entidadAfectada: 'prestamos',
+          entidadId: prestamoCreado.id,
+          datosAnteriores: {
+            ejemplarId: input.ejemplarId,
+            estadoEjemplar: 'DISPONIBLE',
+          },
+          datosNuevos: {
+            prestamoId: prestamoCreado.id,
+            usuarioId: prestamoCreado.usuarioId,
+            ejemplarId: prestamoCreado.ejemplarId,
+            fechaPrestamo: prestamoCreado.fechaPrestamo,
+            fechaLimite: prestamoCreado.fechaLimite,
+            estado: prestamoCreado.estado,
+            estadoEjemplar: 'PRESTADO',
+          },
+          detallesAdicionales:
+            'Salida de material registrada y disponibilidad del ejemplar actualizada a PRESTADO.',
+        });
+
+        return prestamoCreado;
       });
+    } catch (error: unknown) {
+      const pgError = this.extractPostgresErrorInfo(error);
+      if (pgError.code === '23505') {
+        if (pgError.constraint?.includes('id_transaccion_local')) {
+          throw new ConflictException(
+            'La transacción local offline indicada ya fue sincronizada previamente.',
+          );
+        }
 
-      return prestamoCreado;
-    });
+        throw new ConflictException(
+          'El ejemplar ya cuenta con un préstamo vigente registrado de forma concurrente.',
+        );
+      }
+
+      throw error;
+    }
   }
 
   async devolverPrestamoEnTransaccion(input: DevolverPrestamoTxInput): Promise<{
@@ -414,9 +455,38 @@ export class PrestamosRepository {
         .set(updateEjemplarPayload)
         .where(eq(ejemplares.id, input.ejemplarId));
 
-      const multasInsertadas: MultaRecord[] = [];
+      const multasProcesadas: MultaRecord[] = [];
 
       for (const multaItem of input.multasACrear) {
+        if (multaItem.motivo === 'RETRASO') {
+          const [multaRetrasoExistente] = await tx
+            .select()
+            .from(multas)
+            .where(
+              and(
+                eq(multas.prestamoId, input.prestamoId),
+                eq(multas.motivo, 'RETRASO'),
+                eq(multas.estado, 'PENDIENTE'),
+              ),
+            )
+            .limit(1);
+
+          if (multaRetrasoExistente) {
+            const [multaActualizada] = await tx
+              .update(multas)
+              .set({
+                diasRetraso: multaItem.diasRetraso,
+                monto: multaItem.monto,
+                updatedAt: now,
+              })
+              .where(eq(multas.id, multaRetrasoExistente.id))
+              .returning();
+
+            multasProcesadas.push(multaActualizada);
+            continue;
+          }
+        }
+
         const [multaCreada] = await tx
           .insert(multas)
           .values({
@@ -430,11 +500,11 @@ export class PrestamosRepository {
           })
           .returning();
 
-        multasInsertadas.push(multaCreada);
+        multasProcesadas.push(multaCreada);
       }
 
       const huboIncidencia =
-        input.devueltoConDanos || multasInsertadas.length > 0;
+        input.devueltoConDanos || multasProcesadas.length > 0;
 
       await tx.insert(logsSistema).values({
         usuarioId: input.bibliotecarioRecepcionId,
@@ -455,14 +525,14 @@ export class PrestamosRepository {
           fechaDevolucionReal: prestamoActualizado.fechaDevolucionReal,
           devueltoConDanos: prestamoActualizado.devueltoConDanos,
           estadoEjemplarDestino: input.estadoEjemplarDestino,
-          multasGeneradasIds: multasInsertadas.map((m) => m.id),
+          multasGeneradasIds: multasProcesadas.map((m) => m.id),
         },
-        detallesAdicionales: `Devolución manual registrada en mostrador. Daños físicos: ${input.devueltoConDanos ? 'SÍ' : 'NO'}. Multas generadas: ${multasInsertadas.length}.`,
+        detallesAdicionales: `Devolución manual registrada en mostrador. Daños físicos: ${input.devueltoConDanos ? 'SÍ' : 'NO'}. Multas generadas o actualizadas: ${multasProcesadas.length}.`,
       });
 
       return {
         prestamo: prestamoActualizado,
-        multasGeneradas: multasInsertadas,
+        multasGeneradas: multasProcesadas,
       };
     });
   }
@@ -702,6 +772,44 @@ export class PrestamosRepository {
       },
       autor: row.autor,
     };
+  }
+
+  private extractPostgresErrorInfo(error: unknown): {
+    code?: string;
+    constraint?: string;
+  } {
+    if (!error || typeof error !== 'object') {
+      return {};
+    }
+
+    const record = error as Record<string, unknown>;
+    const directCode =
+      typeof record['code'] === 'string' ? record['code'] : undefined;
+    const directConstraint =
+      typeof record['constraint'] === 'string'
+        ? record['constraint']
+        : undefined;
+
+    if (directCode) {
+      return { code: directCode, constraint: directConstraint };
+    }
+
+    const cause = record['cause'];
+    if (cause && typeof cause === 'object') {
+      const causeRecord = cause as Record<string, unknown>;
+      return {
+        code:
+          typeof causeRecord['code'] === 'string'
+            ? causeRecord['code']
+            : undefined,
+        constraint:
+          typeof causeRecord['constraint'] === 'string'
+            ? causeRecord['constraint']
+            : undefined,
+      };
+    }
+
+    return {};
   }
 }
 

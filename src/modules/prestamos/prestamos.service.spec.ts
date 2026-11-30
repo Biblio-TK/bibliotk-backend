@@ -37,6 +37,7 @@ describe('PrestamosService', () => {
       | 'renovarPrestamoEnTransaccion'
       | 'findPaginated'
       | 'findPrestamosByUsuario'
+      | 'findLimiteLibrosUsuario'
       | 'findKpisCirculacion'
     >
   >;
@@ -184,6 +185,9 @@ describe('PrestamosService', () => {
       renovarPrestamoEnTransaccion: jest.fn(),
       findPaginated: jest.fn(),
       findPrestamosByUsuario: jest.fn(),
+      findLimiteLibrosUsuario: jest
+        .fn()
+        .mockResolvedValue(mockLector.limiteLibros),
       findKpisCirculacion: jest.fn(),
     };
 
@@ -382,6 +386,70 @@ describe('PrestamosService', () => {
           bibliotecarioActor,
         ),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('debe rechazar con BadRequestException si montoMultaDano > 0 cuando devueltoConDanos es false', async () => {
+      repository.findDetailedById.mockResolvedValueOnce({
+        prestamo: buildMockPrestamoRecord(),
+        lector: mockLector,
+        ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
+        libro: mockLibro,
+        autor: 'Robert C. Martin',
+      });
+
+      await expect(
+        service.registrarDevolucionPorId(
+          '66666666-6666-4666-8666-666666666666',
+          { devueltoConDanos: false, montoMultaDano: 150 },
+          bibliotecarioActor,
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('debe incluir advertencia en mensajeResumen si devueltoConDanos es true sin montoMultaDano > 0', async () => {
+      const prestamoRow: PrestamoDetalladoRow = {
+        prestamo: buildMockPrestamoRecord(),
+        lector: mockLector,
+        ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
+        libro: mockLibro,
+        autor: 'Robert C. Martin',
+      };
+      repository.findDetailedById.mockResolvedValueOnce(prestamoRow);
+      repository.devolverPrestamoEnTransaccion.mockResolvedValueOnce({
+        prestamo: {
+          ...prestamoRow.prestamo,
+          estado: 'DEVUELTO',
+          devueltoConDanos: true,
+          notasDevolucion: 'Hojas desprendidas en portada.',
+          fechaDevolucionReal: new Date(),
+        },
+        multasGeneradas: [],
+      });
+
+      const result = await service.registrarDevolucionPorId(
+        prestamoRow.prestamo.id,
+        {
+          devueltoConDanos: true,
+          notasDevolucion: 'Hojas desprendidas en portada.',
+        },
+        bibliotecarioActor,
+      );
+
+      expect(result.multasGeneradas).toHaveLength(0);
+      expect(result.mensajeResumen).toContain('Advertencia:');
+    });
+  });
+
+  describe('obtenerPanelLector', () => {
+    it('debe respetar el limiteLibros configurado en el usuario aunque tenga 0 préstamos', async () => {
+      repository.findPrestamosByUsuario.mockResolvedValueOnce([]);
+      repository.findLimiteLibrosUsuario.mockResolvedValueOnce(5);
+
+      const panel = await service.obtenerPanelLector(mockLector.id);
+
+      expect(panel.cupoMaximo).toBe(5);
+      expect(panel.prestamosActivosCount).toBe(0);
+      expect(panel.prestamosActivos).toHaveLength(0);
     });
   });
 

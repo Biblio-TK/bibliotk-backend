@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import {
   DRIZZLE_DB,
   type DrizzleDatabase,
@@ -59,7 +59,10 @@ export class CirculacionRepository {
       .innerJoin(ejemplares, eq(prestamos.ejemplarId, ejemplares.id))
       .innerJoin(libros, eq(ejemplares.libroId, libros.id))
       .where(
-        and(eq(prestamos.usuarioId, usuarioId), eq(prestamos.estado, 'ACTIVO')),
+        and(
+          eq(prestamos.usuarioId, usuarioId),
+          inArray(prestamos.estado, ['ACTIVO', 'VENCIDO']),
+        ),
       )
       .orderBy(desc(prestamos.fechaLimite));
   }
@@ -71,7 +74,10 @@ export class CirculacionRepository {
       })
       .from(prestamos)
       .where(
-        and(eq(prestamos.usuarioId, usuarioId), eq(prestamos.estado, 'ACTIVO')),
+        and(
+          eq(prestamos.usuarioId, usuarioId),
+          inArray(prestamos.estado, ['ACTIVO', 'VENCIDO']),
+        ),
       );
 
     return Number(row?.total ?? 0);
