@@ -2,6 +2,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsIn,
+  IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
@@ -67,4 +68,22 @@ export class RegistrarDevolucionDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
   montoMultaDano?: number;
+}
+
+export class RegistrarDevolucionPorEjemplarDto extends RegistrarDevolucionDto {
+  /**
+   * Código de inventario, UUID del ejemplar físico o código ISBN escaneado en mostrador.
+   * @example 'BTK-2026-CC0001'
+   */
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString({
+    message: 'El identificador del ejemplar debe ser una cadena de texto.',
+  })
+  @IsNotEmpty({
+    message: 'El identificador del ejemplar es obligatorio.',
+  })
+  @MaxLength(100)
+  identificadorEjemplar!: string;
 }

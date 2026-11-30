@@ -3,7 +3,8 @@
   "paths": {
     "/": {
       "get": {
-        "operationId": "AppController_getHello",
+        "description": "Devuelve un mensaje básico de respuesta del servidor.",
+        "operationId": "getHello",
         "parameters": [],
         "responses": {
           "200": {
@@ -17,8 +18,35 @@
             }
           }
         },
+        "summary": "Saludo inicial de la API",
         "tags": [
-          "App"
+          "Salud"
+        ]
+      }
+    },
+    "/health": {
+      "get": {
+        "description": "Ejecuta una verificación ligera contra PostgreSQL para confirmar que la API y la base de datos están operativas.",
+        "operationId": "checkHealth",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Servidor y base de datos operativos.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthCheckResponseDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No hay conexión disponible con la base de datos."
+          }
+        },
+        "summary": "Verificar salud del servidor y base de datos",
+        "tags": [
+          "Salud"
         ]
       }
     },
@@ -373,6 +401,176 @@
           }
         ],
         "summary": "Actualizar estado o ubicación de ejemplar",
+        "tags": [
+          "Libros"
+        ]
+      }
+    },
+    "/libros/{id}/ejemplares": {
+      "get": {
+        "description": "Retorna la ficha bibliográfica y todos los ejemplares físicos asociados, incluyendo copias en estado BAJA o EXTRAVIADO y datos administrativos internos.",
+        "operationId": "getBookCopiesAdmin",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Identificador único UUID del libro.",
+            "schema": {
+              "format": "uuid",
+              "example": "550e8400-e29b-41d4-a716-446655440000",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ficha bibliográfica y listado completo de ejemplares.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookCopiesAdminResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "El identificador UUID del libro no es válido."
+          },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "403": {
+            "description": "Sin permisos para consultar ejemplares administrativos."
+          },
+          "404": {
+            "description": "No existe un libro con el identificador especificado."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Listar ejemplares físicos de un libro",
+        "tags": [
+          "Libros"
+        ]
+      }
+    },
+    "/libros/{id}": {
+      "patch": {
+        "description": "Actualiza los metadatos bibliográficos de un libro existente (título, ISBN, autor, editorial, categoría, portada, entre otros) y registra el cambio en auditoría.",
+        "operationId": "updateBookMetadata",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Identificador único UUID del libro.",
+            "schema": {
+              "format": "uuid",
+              "example": "550e8400-e29b-41d4-a716-446655440000",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBookDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ficha bibliográfica actualizada correctamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BookDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Identificador UUID inválido o cuerpo de actualización vacío."
+          },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "403": {
+            "description": "Sin permisos para editar fichas bibliográficas."
+          },
+          "404": {
+            "description": "No existe un libro con el identificador especificado."
+          },
+          "409": {
+            "description": "El ISBN proporcionado ya pertenece a otro libro."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Actualizar ficha bibliográfica de un libro",
+        "tags": [
+          "Libros"
+        ]
+      },
+      "delete": {
+        "description": "Marca todos los ejemplares del título en estado BAJA y registra la operación en auditoría, siempre que ningún ejemplar se encuentre actualmente prestado.",
+        "operationId": "retireBook",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Identificador único UUID del libro.",
+            "schema": {
+              "format": "uuid",
+              "example": "550e8400-e29b-41d4-a716-446655440000",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Libro dado de baja lógica correctamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetireBookResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "El identificador UUID del libro no es válido."
+          },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "403": {
+            "description": "Sin permisos para dar de baja libros."
+          },
+          "404": {
+            "description": "No existe un libro con el identificador especificado."
+          },
+          "409": {
+            "description": "El libro cuenta con ejemplares actualmente en préstamo y no puede darse de baja."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Baja lógica de un libro y sus ejemplares",
         "tags": [
           "Libros"
         ]
@@ -927,6 +1125,269 @@
           }
         ],
         "summary": "Alta directa de alumno",
+        "tags": [
+          "Usuarios"
+        ]
+      }
+    },
+    "/usuarios/personal": {
+      "get": {
+        "description": "Consulta paginadamente las cuentas del personal con rol ADMIN o BIBLIOTECARIO permitiendo filtrar por rol, estado o término de búsqueda.",
+        "operationId": "listarPersonal",
+        "parameters": [
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "description": "Número de página a consultar (comenzando desde 1).",
+            "schema": {
+              "minimum": 1,
+              "default": 1,
+              "example": 1,
+              "type": "number"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Cantidad de registros por página (entre 1 y 100).",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 10,
+              "example": 10,
+              "type": "number"
+            }
+          },
+          {
+            "name": "rol",
+            "required": false,
+            "in": "query",
+            "description": "Filtro opcional por rol de personal ('ADMIN' o 'BIBLIOTECARIO').",
+            "schema": {
+              "example": "BIBLIOTECARIO",
+              "type": "string",
+              "enum": [
+                "ADMIN",
+                "BIBLIOTECARIO"
+              ]
+            }
+          },
+          {
+            "name": "estado",
+            "required": false,
+            "in": "query",
+            "description": "Filtro opcional por estado de la cuenta ('ACTIVO', 'SUSPENDIDO' o 'INACTIVO').",
+            "schema": {
+              "example": "ACTIVO",
+              "type": "string",
+              "enum": [
+                "ACTIVO",
+                "SUSPENDIDO",
+                "INACTIVO"
+              ]
+            }
+          },
+          {
+            "name": "search",
+            "required": false,
+            "in": "query",
+            "description": "Búsqueda parcial por nombre, apellidos, identificador de empleado o correo electrónico.",
+            "schema": {
+              "maxLength": 150,
+              "example": "BIB-0001",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Listado paginado de cuentas de personal.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedPersonalResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "403": {
+            "description": "Solo un administrador puede consultar la gestión de personal."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Listar personal de biblioteca",
+        "tags": [
+          "Usuarios"
+        ]
+      },
+      "post": {
+        "description": "Crea una cuenta activa de personal con rol ADMIN o BIBLIOTECARIO y registra el evento en la bitácora de auditoría.",
+        "operationId": "crearPersonal",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CrearPersonalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Cuenta de personal creada exitosamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsuarioPublicoDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Datos de entrada inválidos."
+          },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "403": {
+            "description": "Solo un administrador puede crear cuentas de personal."
+          },
+          "409": {
+            "description": "El identificador o correo electrónico ya están registrados."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Registrar personal de biblioteca",
+        "tags": [
+          "Usuarios"
+        ]
+      }
+    },
+    "/usuarios/personal/{id}": {
+      "patch": {
+        "description": "Modifica datos generales, rol (ADMIN/BIBLIOTECARIO) o estado operativo (ACTIVO/SUSPENDIDO/INACTIVO) de una cuenta de personal con registro en auditoría.",
+        "operationId": "actualizarPersonal",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Identificador único UUID v4 del usuario en `public.usuarios`.",
+            "schema": {
+              "format": "uuid",
+              "example": "550e8400-e29b-41d4-a716-446655440000",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActualizarPersonalDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Cuenta de personal actualizada correctamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsuarioPublicoDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Datos inválidos o el usuario objetivo no pertenece al personal."
+          },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "403": {
+            "description": "Solo un administrador puede modificar personal, y no puede degradar ni desactivar su propia cuenta."
+          },
+          "404": {
+            "description": "Cuenta de personal no encontrada."
+          },
+          "409": {
+            "description": "El identificador o correo electrónico ya están registrados."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Actualizar datos, rol o estado de personal",
+        "tags": [
+          "Usuarios"
+        ]
+      },
+      "delete": {
+        "description": "Cambia el estado de una cuenta de personal (ADMIN o BIBLIOTECARIO) a INACTIVO y registra el evento en auditoría.",
+        "operationId": "darDeBajaPersonal",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Identificador único UUID v4 del usuario en `public.usuarios`.",
+            "schema": {
+              "format": "uuid",
+              "example": "550e8400-e29b-41d4-a716-446655440000",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cuenta de personal dada de baja correctamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsuarioPublicoDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "El usuario objetivo no pertenece al personal."
+          },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "403": {
+            "description": "Solo un administrador puede dar de baja personal y no puede darse de baja a sí mismo."
+          },
+          "404": {
+            "description": "Cuenta de personal no encontrada."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Baja lógica de personal de biblioteca",
         "tags": [
           "Usuarios"
         ]
@@ -1537,6 +1998,56 @@
           }
         ],
         "summary": "Obtener detalle de un préstamo por ID",
+        "tags": [
+          "Prestamos"
+        ]
+      }
+    },
+    "/prestamos/devolver-por-ejemplar": {
+      "post": {
+        "description": "Localiza el préstamo activo o vencido a partir del código de inventario, UUID del ejemplar físico o ISBN y procesa la devolución con inspección física y cálculo de multas.",
+        "operationId": "registrarDevolucionPorEjemplar",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrarDevolucionPorEjemplarDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Devolución registrada exitosamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultadoDevolucionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Datos inválidos o falta la nota obligatoria al reportar daños físicos."
+          },
+          "403": {
+            "description": "Solo el personal de biblioteca puede procesar devoluciones manuales."
+          },
+          "404": {
+            "description": "No existe un préstamo activo o vencido para el ejemplar o ISBN proporcionado."
+          },
+          "409": {
+            "description": "Existen múltiples préstamos vigentes para el ISBN proporcionado; escanee el código de inventario específico."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Registrar devolución escaneando ejemplar o ISBN",
         "tags": [
           "Prestamos"
         ]
@@ -2354,6 +2865,31 @@
       }
     },
     "schemas": {
+      "HealthCheckResponseDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Estado general del servidor ('ok').",
+            "example": "ok"
+          },
+          "database": {
+            "type": "string",
+            "description": "Estado de conectividad con PostgreSQL ('up').",
+            "example": "up"
+          },
+          "timestamp": {
+            "type": "string",
+            "description": "Fecha y hora de la verificación en formato ISO 8601.",
+            "example": "2026-11-29T21:20:00.000Z"
+          }
+        },
+        "required": [
+          "status",
+          "database",
+          "timestamp"
+        ]
+      },
       "LoginDto": {
         "type": "object",
         "properties": {
@@ -2891,14 +3427,14 @@
             "example": "/assets/images/book-placeholder.webp"
           },
           "formato": {
-            "type": "string",
             "description": "Tipo de material (`libros.formato`: 'FISICO' o 'DIGITAL').",
             "example": "FISICO",
             "default": "FISICO",
             "enum": [
               "FISICO",
               "DIGITAL"
-            ]
+            ],
+            "type": "string"
           },
           "urlRecursoDigital": {
             "type": "string",
@@ -3383,6 +3919,153 @@
             "maxLength": 1000
           }
         }
+      },
+      "BookCopiesAdminResponseDto": {
+        "type": "object",
+        "properties": {
+          "book": {
+            "description": "Ficha bibliográfica del libro consultado.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BookDto"
+              }
+            ]
+          },
+          "copies": {
+            "description": "Listado completo de ejemplares físicos del título, incluyendo estado BAJA, EXTRAVIADO y datos administrativos.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BookCopyDto"
+            }
+          }
+        },
+        "required": [
+          "book",
+          "copies"
+        ]
+      },
+      "UpdateBookDto": {
+        "type": "object",
+        "properties": {
+          "isbn": {
+            "type": "string",
+            "nullable": true,
+            "description": "Código ISBN-10 o ISBN-13 del libro (o null para obras sin ISBN).",
+            "example": "9780132350884",
+            "pattern": "^(?:\\d{9}[\\dX]|\\d{13})$"
+          },
+          "titulo": {
+            "type": "string",
+            "description": "Título principal de la obra bibliográfica.",
+            "example": "Clean Code",
+            "maxLength": 255
+          },
+          "subtitulo": {
+            "type": "string",
+            "nullable": true,
+            "description": "Subtítulo complementario del libro.",
+            "example": "A Handbook of Agile Software Craftsmanship",
+            "maxLength": 255
+          },
+          "autor": {
+            "type": "string",
+            "description": "Nombre completo del autor o autores separados por coma.",
+            "example": "Robert C. Martin",
+            "maxLength": 255
+          },
+          "editorial": {
+            "type": "string",
+            "nullable": true,
+            "description": "Casa editorial responsable de la publicación.",
+            "example": "Prentice Hall",
+            "maxLength": 120
+          },
+          "anioPublicacion": {
+            "type": "number",
+            "nullable": true,
+            "description": "Año de publicación del libro.",
+            "example": 2008,
+            "minimum": 1001,
+            "maximum": 2027
+          },
+          "edicion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Número o nombre de la edición.",
+            "example": "2da Edición",
+            "maxLength": 50
+          },
+          "idioma": {
+            "type": "string",
+            "nullable": true,
+            "description": "Idioma principal del material.",
+            "example": "Español",
+            "maxLength": 40
+          },
+          "numeroPaginas": {
+            "type": "number",
+            "nullable": true,
+            "description": "Cantidad total de páginas de la obra.",
+            "example": 464,
+            "minimum": 1
+          },
+          "descripcion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Sinopsis o descripción del contenido del libro.",
+            "example": "Manual de buenas prácticas de ingeniería de software."
+          },
+          "portadaUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "Enlace a la imagen de portada del libro.",
+            "example": "https://covers.openlibrary.org/b/isbn/9780132350884-L.jpg",
+            "maxLength": 2048
+          },
+          "formato": {
+            "type": "string",
+            "description": "Formato del material ('FISICO' o 'DIGITAL').",
+            "example": "FISICO",
+            "enum": [
+              "FISICO",
+              "DIGITAL"
+            ]
+          },
+          "urlRecursoDigital": {
+            "type": "string",
+            "nullable": true,
+            "description": "Enlace de acceso o descarga para recursos digitales."
+          },
+          "categoria": {
+            "type": "string",
+            "nullable": true,
+            "description": "Categoría temática principal asignada al libro.",
+            "example": "Tecnología",
+            "maxLength": 80
+          }
+        }
+      },
+      "RetireBookResponseDto": {
+        "type": "object",
+        "properties": {
+          "book": {
+            "description": "Ficha bibliográfica dada de baja.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BookDto"
+              }
+            ]
+          },
+          "ejemplaresDadosDeBaja": {
+            "type": "number",
+            "description": "Cantidad de ejemplares físicos actualizados a estado BAJA.",
+            "example": 3
+          }
+        },
+        "required": [
+          "book",
+          "ejemplaresDadosDeBaja"
+        ]
       },
       "CategoriaResumenLibroDto": {
         "type": "object",
@@ -4958,6 +5641,193 @@
           "credencialQr"
         ]
       },
+      "PaginatedPersonalResponseDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "description": "Listado de cuentas de personal administrativo y bibliotecario.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsuarioPublicoDto"
+            }
+          },
+          "meta": {
+            "description": "Metadatos de paginación de la consulta.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MetadatosPaginacionUsuariosDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ]
+      },
+      "CrearPersonalDto": {
+        "type": "object",
+        "properties": {
+          "matriculaOIdentificador": {
+            "type": "string",
+            "description": "Identificador o clave de empleado institucional única.",
+            "example": "BIB-0002",
+            "minLength": 3,
+            "maxLength": 50
+          },
+          "nombre": {
+            "type": "string",
+            "description": "Nombre(s) de pila del integrante del personal.",
+            "example": "Laura Sofía",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "apellidos": {
+            "type": "string",
+            "description": "Apellidos del integrante del personal.",
+            "example": "Mendoza Herrera",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "email": {
+            "type": "string",
+            "description": "Correo electrónico institucional único del personal.",
+            "example": "laura.mendoza@bibliotk.edu.mx",
+            "maxLength": 150,
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "description": "Contraseña de acceso inicial del personal.",
+            "example": "BiblioStaff#2026",
+            "minLength": 6,
+            "maxLength": 100
+          },
+          "rol": {
+            "type": "string",
+            "description": "Rol asignado dentro del personal de biblioteca ('ADMIN' o 'BIBLIOTECARIO').",
+            "example": "BIBLIOTECARIO",
+            "enum": [
+              "ADMIN",
+              "BIBLIOTECARIO"
+            ]
+          },
+          "telefono": {
+            "type": "string",
+            "nullable": true,
+            "description": "Teléfono de contacto opcional.",
+            "example": "8712345678",
+            "maxLength": 20
+          },
+          "carreraOArea": {
+            "type": "string",
+            "nullable": true,
+            "description": "Área o departamento de adscripción opcional.",
+            "example": "Dirección de Biblioteca",
+            "maxLength": 120
+          },
+          "fotografiaUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "URL o ruta de fotografía de perfil opcional.",
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "matriculaOIdentificador",
+          "nombre",
+          "apellidos",
+          "email",
+          "password",
+          "rol"
+        ]
+      },
+      "ActualizarPersonalDto": {
+        "type": "object",
+        "properties": {
+          "matriculaOIdentificador": {
+            "type": "string",
+            "description": "Nuevo identificador de empleado institucional (opcional).",
+            "example": "BIB-0002",
+            "minLength": 3,
+            "maxLength": 50
+          },
+          "nombre": {
+            "type": "string",
+            "description": "Nombre(s) de pila actualizados (opcional).",
+            "example": "Laura Sofía",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "apellidos": {
+            "type": "string",
+            "description": "Apellidos actualizados (opcional).",
+            "example": "Mendoza Herrera",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "email": {
+            "type": "string",
+            "description": "Correo electrónico institucional actualizado (opcional).",
+            "example": "laura.mendoza@bibliotk.edu.mx",
+            "maxLength": 150,
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "description": "Nueva contraseña de acceso (opcional).",
+            "example": "NuevaClave#2026",
+            "minLength": 6,
+            "maxLength": 100
+          },
+          "rol": {
+            "type": "string",
+            "description": "Nuevo rol administrativo ('ADMIN' o 'BIBLIOTECARIO') (opcional).",
+            "example": "ADMIN",
+            "enum": [
+              "ADMIN",
+              "BIBLIOTECARIO"
+            ]
+          },
+          "estado": {
+            "type": "string",
+            "description": "Nuevo estado operativo de la cuenta ('ACTIVO', 'SUSPENDIDO' o 'INACTIVO') (opcional).",
+            "example": "SUSPENDIDO",
+            "enum": [
+              "ACTIVO",
+              "SUSPENDIDO",
+              "INACTIVO"
+            ]
+          },
+          "motivoRechazoOSuspension": {
+            "type": "string",
+            "nullable": true,
+            "description": "Motivo de suspensión o baja administrativa (opcional).",
+            "example": "Cambio de adscripción laboral.",
+            "maxLength": 500
+          },
+          "telefono": {
+            "type": "string",
+            "nullable": true,
+            "description": "Teléfono de contacto actualizado (opcional).",
+            "example": "8712345678",
+            "maxLength": 20
+          },
+          "carreraOArea": {
+            "type": "string",
+            "nullable": true,
+            "description": "Área o departamento de adscripción actualizado (opcional).",
+            "example": "Coordinación de Acervo",
+            "maxLength": 120
+          },
+          "fotografiaUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "URL o ruta de fotografía de perfil actualizada (opcional).",
+            "maxLength": 2048
+          }
+        }
+      },
       "DictaminarUsuarioDto": {
         "type": "object",
         "properties": {
@@ -5715,9 +6585,15 @@
           "meta"
         ]
       },
-      "RegistrarDevolucionDto": {
+      "RegistrarDevolucionPorEjemplarDto": {
         "type": "object",
         "properties": {
+          "identificadorEjemplar": {
+            "type": "string",
+            "description": "Código de inventario, UUID del ejemplar físico o código ISBN escaneado en mostrador.",
+            "example": "BTK-2026-CC0001",
+            "maxLength": 100
+          },
           "devueltoConDanos": {
             "type": "boolean",
             "description": "Resultado de la inspección física obligatoria al recibir el ejemplar en mostrador (RF-09).",
@@ -5748,6 +6624,7 @@
           }
         },
         "required": [
+          "identificadorEjemplar",
           "devueltoConDanos"
         ]
       },
@@ -5826,6 +6703,42 @@
           "prestamo",
           "multasGeneradas",
           "mensajeResumen"
+        ]
+      },
+      "RegistrarDevolucionDto": {
+        "type": "object",
+        "properties": {
+          "devueltoConDanos": {
+            "type": "boolean",
+            "description": "Resultado de la inspección física obligatoria al recibir el ejemplar en mostrador (RF-09).",
+            "example": false
+          },
+          "notasDevolucion": {
+            "type": "string",
+            "description": "Observaciones del bibliotecario sobre la condición física o incidentes en la devolución.",
+            "example": "Ejemplar entregado en óptimas condiciones.",
+            "maxLength": 500
+          },
+          "estadoEjemplarDestino": {
+            "type": "string",
+            "description": "Estado físico destino para el ejemplar tras su recepción (por defecto DISPONIBLE o EN_REPARACION si presenta daños).",
+            "example": "DISPONIBLE",
+            "enum": [
+              "DISPONIBLE",
+              "EN_REPARACION",
+              "EXTRAVIADO",
+              "BAJA"
+            ]
+          },
+          "montoMultaDano": {
+            "type": "number",
+            "description": "Monto económico en MXN a cobrar por concepto de daño al material, si aplica.",
+            "example": 0,
+            "minimum": 0
+          }
+        },
+        "required": [
+          "devueltoConDanos"
         ]
       },
       "OperadorAuditoriaResumenDto": {

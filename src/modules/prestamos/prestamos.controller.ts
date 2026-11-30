@@ -42,6 +42,7 @@ import {
 import {
   PrestamoIdParamDto,
   RegistrarDevolucionDto,
+  RegistrarDevolucionPorEjemplarDto,
 } from './dto/registrar-devolucion.dto';
 import { PrestamosService } from './prestamos.service';
 
@@ -204,7 +205,51 @@ export class PrestamosController {
   }
 
   /**
-   * Registra la devolución manual de un préstamo tras la inspección física del ejemplar por el bibliotecario (RF-09, RF-14, RNF-06).
+   * Registra la devolución manual escaneando el código de inventario, UUID del ejemplar o ISBN.
+   */
+  @Post('devolver-por-ejemplar')
+  @Roles(...ROLES_PERSONAL_BIBLIOTECA)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'registrarDevolucionPorEjemplar',
+    summary: 'Registrar devolución escaneando ejemplar o ISBN',
+    description:
+      'Localiza el préstamo activo o vencido a partir del código de inventario, UUID del ejemplar físico o ISBN y procesa la devolución con inspección física y cálculo de multas.',
+  })
+  @ApiOkResponse({
+    description: 'Devolución registrada exitosamente.',
+    type: ResultadoDevolucionDto,
+  })
+  @ApiBadRequestResponse({
+    description:
+      'Datos inválidos o falta la nota obligatoria al reportar daños físicos.',
+  })
+  @ApiForbiddenResponse({
+    description:
+      'Solo el personal de biblioteca puede procesar devoluciones manuales.',
+  })
+  @ApiNotFoundResponse({
+    description:
+      'No existe un préstamo activo o vencido para el ejemplar o ISBN proporcionado.',
+  })
+  @ApiConflictResponse({
+    description:
+      'Existen múltiples préstamos vigentes para el ISBN proporcionado; escanee el código de inventario específico.',
+  })
+  async registrarDevolucionPorEjemplar(
+    @Body() dto: RegistrarDevolucionPorEjemplarDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req?: Request,
+  ): Promise<ResultadoDevolucionDto> {
+    return this.prestamosService.registrarDevolucionPorEjemplar(
+      dto,
+      actor,
+      extraerMetadatosForenses(req),
+    );
+  }
+
+  /**
+   * Registra la devolución manual de un préstamo tras la inspección física del ejemplar por el bibliotecario.
    */
   @Post(':id/devolver')
   @Roles(...ROLES_PERSONAL_BIBLIOTECA)

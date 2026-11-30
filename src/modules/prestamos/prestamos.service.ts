@@ -19,7 +19,10 @@ import type {
   PrestamoDetalladoDto,
   ResultadoDevolucionDto,
 } from './dto/prestamos-response.dto';
-import type { RegistrarDevolucionDto } from './dto/registrar-devolucion.dto';
+import type {
+  RegistrarDevolucionDto,
+  RegistrarDevolucionPorEjemplarDto,
+} from './dto/registrar-devolucion.dto';
 import {
   PrestamosRepository,
   type MultaCrearInput,
@@ -198,6 +201,40 @@ export class PrestamosService {
       );
     }
 
+    return this.procesarDevolucionPrestamo(row, dto, actor, meta);
+  }
+
+  async registrarDevolucionPorEjemplar(
+    dto: RegistrarDevolucionPorEjemplarDto,
+    actor: AuthenticatedUser,
+    meta?: MetadatosForensesRequest,
+  ): Promise<ResultadoDevolucionDto> {
+    const rows =
+      await this.prestamosRepository.findPrestamosVigentesByEjemplarIdentifier(
+        dto.identificadorEjemplar,
+      );
+
+    if (rows.length === 0) {
+      throw new NotFoundException(
+        `No se encontró ningún préstamo activo o vencido asociado al ejemplar "${dto.identificadorEjemplar}".`,
+      );
+    }
+
+    if (rows.length > 1) {
+      throw new ConflictException(
+        `Existen múltiples préstamos vigentes para "${dto.identificadorEjemplar}". Escanee el código de inventario específico del ejemplar físico.`,
+      );
+    }
+
+    return this.procesarDevolucionPrestamo(rows[0], dto, actor, meta);
+  }
+
+  private async procesarDevolucionPrestamo(
+    row: PrestamoDetalladoRow,
+    dto: RegistrarDevolucionDto,
+    actor: AuthenticatedUser,
+    meta?: MetadatosForensesRequest,
+  ): Promise<ResultadoDevolucionDto> {
     if (row.prestamo.estado === 'DEVUELTO') {
       throw new ConflictException(
         'Este préstamo ya fue devuelto y procesado anteriormente.',

@@ -31,6 +31,9 @@ describe('BooksController', () => {
       | 'createInventoryBatch'
       | 'getInventory'
       | 'updateCopyStatus'
+      | 'getBookCopies'
+      | 'updateBook'
+      | 'retireBook'
     >
   >;
 
@@ -40,6 +43,9 @@ describe('BooksController', () => {
       createInventoryBatch: jest.fn(),
       getInventory: jest.fn(),
       updateCopyStatus: jest.fn(),
+      getBookCopies: jest.fn(),
+      updateBook: jest.fn(),
+      retireBook: jest.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -117,6 +123,9 @@ describe('BooksController', () => {
         | 'createInventoryBatch'
         | 'getInventory'
         | 'updateCopyStatus'
+        | 'getBookCopies'
+        | 'updateBook'
+        | 'retireBook'
       >
     >;
 
@@ -235,6 +244,78 @@ describe('BooksController', () => {
           createdAt: new Date('2026-11-03T12:00:00.000Z'),
           updatedAt: new Date('2026-11-03T12:00:00.000Z'),
         } satisfies EjemplarRecord),
+        getBookCopies: jest.fn().mockResolvedValue({
+          book: {
+            id: '550e8400-e29b-41d4-a716-446655440000',
+            isbn: '9780132350884',
+            titulo: 'Clean Code',
+            subtitulo: null,
+            autor: 'Robert C. Martin',
+            editorial: null,
+            anioPublicacion: 2008,
+            edicion: null,
+            idioma: 'Español',
+            numeroPaginas: 464,
+            descripcion: null,
+            portadaUrl: '/assets/images/book-placeholder.webp',
+            formato: 'FISICO',
+            urlRecursoDigital: null,
+            categoriaId: 1,
+            categoria: 'Tecnología',
+            extraidoDeApi: false,
+            registradoPorId: null,
+            createdAt: new Date('2026-11-03T12:00:00.000Z'),
+            updatedAt: new Date('2026-11-03T12:00:00.000Z'),
+          },
+          copies: [],
+        }),
+        updateBook: jest.fn().mockResolvedValue({
+          id: '550e8400-e29b-41d4-a716-446655440000',
+          isbn: '9780132350884',
+          titulo: 'Clean Code Editado',
+          subtitulo: null,
+          autor: 'Robert C. Martin',
+          editorial: null,
+          anioPublicacion: 2008,
+          edicion: null,
+          idioma: 'Español',
+          numeroPaginas: 464,
+          descripcion: null,
+          portadaUrl: '/assets/images/book-placeholder.webp',
+          formato: 'FISICO',
+          urlRecursoDigital: null,
+          categoriaId: 1,
+          categoria: 'Tecnología',
+          extraidoDeApi: false,
+          registradoPorId: null,
+          createdAt: new Date('2026-11-03T12:00:00.000Z'),
+          updatedAt: new Date('2026-11-03T12:00:00.000Z'),
+        }),
+        retireBook: jest.fn().mockResolvedValue({
+          book: {
+            id: '550e8400-e29b-41d4-a716-446655440000',
+            isbn: '9780132350884',
+            titulo: 'Clean Code',
+            subtitulo: null,
+            autor: 'Robert C. Martin',
+            editorial: null,
+            anioPublicacion: 2008,
+            edicion: null,
+            idioma: 'Español',
+            numeroPaginas: 464,
+            descripcion: null,
+            portadaUrl: '/assets/images/book-placeholder.webp',
+            formato: 'FISICO',
+            urlRecursoDigital: null,
+            categoriaId: 1,
+            categoria: 'Tecnología',
+            extraidoDeApi: false,
+            registradoPorId: null,
+            createdAt: new Date('2026-11-03T12:00:00.000Z'),
+            updatedAt: new Date('2026-11-03T12:00:00.000Z'),
+          },
+          ejemplaresDadosDeBaja: 1,
+        }),
       };
 
       const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -392,6 +473,19 @@ describe('BooksController', () => {
             userAgent: 'BiblioTK-TestAgent/2.0',
           }),
         );
+        await request(server)
+          .get('/libros/550e8400-e29b-41d4-a716-446655440000/ejemplares')
+          .set('Authorization', `Bearer ${token}`)
+          .expect(200);
+        await request(server)
+          .patch('/libros/550e8400-e29b-41d4-a716-446655440000')
+          .set('Authorization', `Bearer ${token}`)
+          .send({ titulo: 'Clean Code Editado' })
+          .expect(200);
+        await request(server)
+          .delete('/libros/550e8400-e29b-41d4-a716-446655440000')
+          .set('Authorization', `Bearer ${token}`)
+          .expect(200);
       }
     });
   });

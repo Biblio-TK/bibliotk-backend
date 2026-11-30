@@ -49,6 +49,12 @@ import {
   UsuarioPublicoDto,
   ValidacionQrMostradorDto,
 } from './dto/filtro-usuarios.dto';
+import {
+  ActualizarPersonalDto,
+  CrearPersonalDto,
+  FiltroPersonalDto,
+  PaginatedPersonalResponseDto,
+} from './dto/personal.dto';
 import { UsuariosService } from './usuarios.service';
 
 const ROLES_GESTION_PADRON = ['ADMIN', 'BIBLIOTECARIO'] as const;
@@ -182,6 +188,171 @@ export class UsuariosController {
   ): Promise<ExpedienteCredencialQrDto> {
     return this.usuariosService.crearAlumno(
       dto,
+      actor,
+      extraerMetadatosForenses(req),
+    );
+  }
+
+  /**
+   * Lista las cuentas de personal administrativo y bibliotecario (exclusivo ADMIN).
+   */
+  @Get('personal')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    operationId: 'listarPersonal',
+    summary: 'Listar personal de biblioteca',
+    description:
+      'Consulta paginadamente las cuentas del personal con rol ADMIN o BIBLIOTECARIO permitiendo filtrar por rol, estado o término de búsqueda.',
+  })
+  @ApiOkResponse({
+    description: 'Listado paginado de cuentas de personal.',
+    type: PaginatedPersonalResponseDto,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
+  @ApiForbiddenResponse({
+    description:
+      'Solo un administrador puede consultar la gestión de personal.',
+  })
+  async listarPersonal(
+    @Query() filtro: FiltroPersonalDto,
+  ): Promise<PaginatedPersonalResponseDto> {
+    return this.usuariosService.listarPersonal(filtro);
+  }
+
+  /**
+   * Crea una nueva cuenta de personal (ADMIN o BIBLIOTECARIO).
+   */
+  @Post('personal')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiBearerAuth()
+  @ApiOperation({
+    operationId: 'crearPersonal',
+    summary: 'Registrar personal de biblioteca',
+    description:
+      'Crea una cuenta activa de personal con rol ADMIN o BIBLIOTECARIO y registra el evento en la bitácora de auditoría.',
+  })
+  @ApiCreatedResponse({
+    description: 'Cuenta de personal creada exitosamente.',
+    type: UsuarioPublicoDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'Datos de entrada inválidos.',
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
+  @ApiForbiddenResponse({
+    description: 'Solo un administrador puede crear cuentas de personal.',
+  })
+  @ApiConflictResponse({
+    description: 'El identificador o correo electrónico ya están registrados.',
+  })
+  async crearPersonal(
+    @Body() dto: CrearPersonalDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req?: Request,
+  ): Promise<UsuarioPublicoDto> {
+    return this.usuariosService.crearPersonal(
+      dto,
+      actor,
+      extraerMetadatosForenses(req),
+    );
+  }
+
+  /**
+   * Actualiza los datos, rol o estado de una cuenta de personal (exclusivo ADMIN).
+   */
+  @Patch('personal/:id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    operationId: 'actualizarPersonal',
+    summary: 'Actualizar datos, rol o estado de personal',
+    description:
+      'Modifica datos generales, rol (ADMIN/BIBLIOTECARIO) o estado operativo (ACTIVO/SUSPENDIDO/INACTIVO) de una cuenta de personal con registro en auditoría.',
+  })
+  @ApiOkResponse({
+    description: 'Cuenta de personal actualizada correctamente.',
+    type: UsuarioPublicoDto,
+  })
+  @ApiBadRequestResponse({
+    description:
+      'Datos inválidos o el usuario objetivo no pertenece al personal.',
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
+  @ApiForbiddenResponse({
+    description:
+      'Solo un administrador puede modificar personal, y no puede degradar ni desactivar su propia cuenta.',
+  })
+  @ApiNotFoundResponse({
+    description: 'Cuenta de personal no encontrada.',
+  })
+  @ApiConflictResponse({
+    description: 'El identificador o correo electrónico ya están registrados.',
+  })
+  async actualizarPersonal(
+    @Param() params: UsuarioIdParamDto,
+    @Body() dto: ActualizarPersonalDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req?: Request,
+  ): Promise<UsuarioPublicoDto> {
+    return this.usuariosService.actualizarPersonal(
+      params.id,
+      dto,
+      actor,
+      extraerMetadatosForenses(req),
+    );
+  }
+
+  /**
+   * Aplica la baja lógica de una cuenta de personal (exclusivo ADMIN).
+   */
+  @Delete('personal/:id')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    operationId: 'darDeBajaPersonal',
+    summary: 'Baja lógica de personal de biblioteca',
+    description:
+      'Cambia el estado de una cuenta de personal (ADMIN o BIBLIOTECARIO) a INACTIVO y registra el evento en auditoría.',
+  })
+  @ApiOkResponse({
+    description: 'Cuenta de personal dada de baja correctamente.',
+    type: UsuarioPublicoDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'El usuario objetivo no pertenece al personal.',
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
+  @ApiForbiddenResponse({
+    description:
+      'Solo un administrador puede dar de baja personal y no puede darse de baja a sí mismo.',
+  })
+  @ApiNotFoundResponse({
+    description: 'Cuenta de personal no encontrada.',
+  })
+  async darDeBajaPersonal(
+    @Param() params: UsuarioIdParamDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req?: Request,
+  ): Promise<UsuarioPublicoDto> {
+    return this.usuariosService.darDeBajaPersonal(
+      params.id,
       actor,
       extraerMetadatosForenses(req),
     );

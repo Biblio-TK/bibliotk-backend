@@ -32,6 +32,12 @@ import type {
   UsuarioPublicoDto,
   ValidacionQrMostradorDto,
 } from './dto/filtro-usuarios.dto';
+import type {
+  ActualizarPersonalDto,
+  CrearPersonalDto,
+  FiltroPersonalDto,
+  PaginatedPersonalResponseDto,
+} from './dto/personal.dto';
 import { UsuariosRepository } from './repositories/usuarios.repository';
 
 const BCRYPT_SALT_ROUNDS = 10;
@@ -661,6 +667,283 @@ export class UsuariosService {
       usuario: this.toUsuarioPublico(usuario),
       credencialQr,
     };
+  }
+
+  async listarPersonal(
+    filtro: FiltroPersonalDto,
+  ): Promise<PaginatedPersonalResponseDto> {
+    const page = filtro.page ?? 1;
+    const limit = filtro.limit ?? 10;
+
+    const { items, totalItems } =
+      await this.usuariosRepository.findPaginatedPersonal({
+        ...filtro,
+        page,
+        limit,
+      });
+
+    const totalPages = totalItems > 0 ? Math.ceil(totalItems / limit) : 0;
+
+    return {
+      data: items.map((usuario) => this.toUsuarioPublico(usuario)),
+      meta: {
+        page,
+        limit,
+        totalItems,
+        totalPages,
+      },
+    };
+  }
+
+  async crearPersonal(
+    dto: CrearPersonalDto,
+    actor: AuthenticatedUser,
+    meta?: MetadatosForensesRequest,
+  ): Promise<UsuarioPublicoDto> {
+    if (actor.rol !== 'ADMIN') {
+      throw new ForbiddenException(
+        'Únicamente un usuario con rol ADMIN puede crear cuentas de personal.',
+      );
+    }
+
+    const normalizedEmail = dto.email.trim().toLowerCase();
+    const normalizedMatricula = dto.matriculaOIdentificador
+      .trim()
+      .toUpperCase();
+
+    const [existingByEmail, existingByMatricula] = await Promise.all([
+      this.usuariosRepository.findByEmail(normalizedEmail),
+      this.usuariosRepository.findByMatricula(normalizedMatricula),
+    ]);
+
+    if (existingByEmail) {
+      throw new ConflictException(
+        `Ya existe una cuenta registrada con el correo electrónico ${normalizedEmail}.`,
+      );
+    }
+
+    if (existingByMatricula) {
+      throw new ConflictException(
+        `Ya existe una cuenta registrada con el identificador ${normalizedMatricula}.`,
+      );
+    }
+
+    const passwordHash = await bcrypt.hash(dto.password, BCRYPT_SALT_ROUNDS);
+
+    try {
+      const creado = await this.usuariosRepository.crearPersonalEnTransaccion({
+        matriculaOIdentificador: normalizedMatricula,
+        nombre: dto.nombre.trim(),
+        apellidos: dto.apellidos.trim(),
+        email: normalizedEmail,
+        passwordHash,
+        rol: dto.rol,
+        telefono: dto.telefono?.trim() ?? null,
+        fotografiaUrl: dto.fotografiaUrl?.trim() ?? null,
+        carreraOArea: dto.carreraOArea?.trim() ?? null,
+        actorId: actor.id,
+        actorRol: actor.rol,
+        direccionIp: meta?.direccionIp ?? null,
+        userAgent: meta?.userAgent ?? null,
+      });
+
+      return this.toUsuarioPublico(creado);
+    } catch (error: unknown) {
+      if (this.isUniqueConstraintError(error)) {
+        throw new ConflictException(
+          'El correo electrónico o el identificador ya se encuentran registrados en el sistema.',
+        );
+      }
+
+      throw new InternalServerErrorException(
+        'No fue posible registrar la cuenta de personal.',
+      );
+    }
+  }
+
+  async actualizarPersonal(
+    usuarioId: string,
+    dto: ActualizarPersonalDto,
+    actor: AuthenticatedUser,
+    meta?: MetadatosForensesRequest,
+  ): Promise<UsuarioPublicoDto> {
+    if (actor.rol !== 'ADMIN') {
+      throw new ForbiddenException(
+        'Únicamente un usuario con rol ADMIN puede modificar cuentas de personal.',
+      );
+    }
+
+    const usuario = await this.usuariosRepository.findById(usuarioId);
+    if (!usuario) {
+      throw new NotFoundException(
+        `No se encontró el integrante del personal con identificador ${usuarioId}.`,
+      );
+    }
+
+    if (usuario.rol !== 'ADMIN' && usuario.rol !== 'BIBLIOTECARIO') {
+      throw new BadRequestException(
+        'Este endpoint solo permite gestionar cuentas con rol ADMIN o BIBLIOTECARIO.',
+      );
+    }
+
+    if (
+      usuario.id === actor.id &&
+      ((dto.rol !== undefined && dto.rol !== 'ADMIN') ||
+        (dto.estado !== undefined && dto.estado !== 'ACTIVO'))
+    ) {
+      throw new ForbiddenException(
+        'No puedes cambiar tu propio rol ni suspender o inactivar tu propia cuenta administrativa.',
+      );
+    }
+
+    const cambios: Partial<NuevoUsuarioRecord> = {};
+
+    if (dto.matriculaOIdentificador !== undefined) {
+      const normalizedMatricula = dto.matriculaOIdentificador
+        .trim()
+        .toUpperCase();
+      if (normalizedMatricula !== usuario.matriculaOIdentificador) {
+        const existing =
+          await this.usuariosRepository.findByMatricula(normalizedMatricula);
+        if (existing && existing.id !== usuario.id) {
+          throw new ConflictException(
+            `Ya existe una cuenta registrada con el identificador ${normalizedMatricula}.`,
+          );
+        }
+        cambios.matriculaOIdentificador = normalizedMatricula;
+      }
+    }
+
+    if (dto.email !== undefined) {
+      const normalizedEmail = dto.email.trim().toLowerCase();
+      if (normalizedEmail !== usuario.email.toLowerCase()) {
+        const existing =
+          await this.usuariosRepository.findByEmail(normalizedEmail);
+        if (existing && existing.id !== usuario.id) {
+          throw new ConflictException(
+            `Ya existe una cuenta registrada con el correo electrónico ${normalizedEmail}.`,
+          );
+        }
+        cambios.email = normalizedEmail;
+      }
+    }
+
+    if (dto.nombre !== undefined) {
+      cambios.nombre = dto.nombre.trim();
+    }
+    if (dto.apellidos !== undefined) {
+      cambios.apellidos = dto.apellidos.trim();
+    }
+    if (dto.password !== undefined) {
+      cambios.passwordHash = await bcrypt.hash(
+        dto.password,
+        BCRYPT_SALT_ROUNDS,
+      );
+    }
+    if (dto.rol !== undefined) {
+      cambios.rol = dto.rol;
+    }
+    if (dto.estado !== undefined) {
+      cambios.estado = dto.estado;
+      if (dto.estado === 'ACTIVO') {
+        cambios.motivoRechazoOSuspension = null;
+      }
+    }
+    if (dto.motivoRechazoOSuspension !== undefined) {
+      cambios.motivoRechazoOSuspension =
+        dto.motivoRechazoOSuspension?.trim() ?? null;
+    }
+    if (dto.telefono !== undefined) {
+      cambios.telefono = dto.telefono?.trim() ?? null;
+    }
+    if (dto.carreraOArea !== undefined) {
+      cambios.carreraOArea = dto.carreraOArea?.trim() ?? null;
+    }
+    if (dto.fotografiaUrl !== undefined) {
+      cambios.fotografiaUrl = dto.fotografiaUrl?.trim() ?? null;
+    }
+
+    if (Object.keys(cambios).length === 0) {
+      throw new BadRequestException(
+        'Debe proporcionar al menos un campo para actualizar la cuenta de personal.',
+      );
+    }
+
+    const esCambioSensible =
+      (dto.rol !== undefined && dto.rol !== usuario.rol) ||
+      (dto.estado !== undefined && dto.estado !== usuario.estado);
+
+    try {
+      const actualizado =
+        await this.usuariosRepository.actualizarPersonalEnTransaccion({
+          usuarioId: usuario.id,
+          cambios,
+          esCambioSensible,
+          actorId: actor.id,
+          actorRol: actor.rol,
+          direccionIp: meta?.direccionIp ?? null,
+          userAgent: meta?.userAgent ?? null,
+        });
+
+      return this.toUsuarioPublico(actualizado);
+    } catch (error: unknown) {
+      if (this.isUniqueConstraintError(error)) {
+        throw new ConflictException(
+          'El correo electrónico o el identificador ya se encuentran registrados en el sistema.',
+        );
+      }
+
+      throw new InternalServerErrorException(
+        'No fue posible actualizar la cuenta de personal.',
+      );
+    }
+  }
+
+  async darDeBajaPersonal(
+    usuarioId: string,
+    actor: AuthenticatedUser,
+    meta?: MetadatosForensesRequest,
+  ): Promise<UsuarioPublicoDto> {
+    if (actor.rol !== 'ADMIN') {
+      throw new ForbiddenException(
+        'Únicamente un usuario con rol ADMIN puede dar de baja cuentas de personal.',
+      );
+    }
+
+    if (usuarioId === actor.id) {
+      throw new ForbiddenException(
+        'No puedes dar de baja tu propia cuenta administrativa.',
+      );
+    }
+
+    const usuario = await this.usuariosRepository.findById(usuarioId);
+    if (!usuario) {
+      throw new NotFoundException(
+        `No se encontró el integrante del personal con identificador ${usuarioId}.`,
+      );
+    }
+
+    if (usuario.rol !== 'ADMIN' && usuario.rol !== 'BIBLIOTECARIO') {
+      throw new BadRequestException(
+        'Este endpoint solo permite dar de baja cuentas con rol ADMIN o BIBLIOTECARIO.',
+      );
+    }
+
+    if (usuario.estado === 'INACTIVO') {
+      return this.toUsuarioPublico(usuario);
+    }
+
+    const actualizado = await this.usuariosRepository.bajaPersonalEnTransaccion(
+      {
+        usuarioId: usuario.id,
+        actorId: actor.id,
+        actorRol: actor.rol,
+        direccionIp: meta?.direccionIp ?? null,
+        userAgent: meta?.userAgent ?? null,
+      },
+    );
+
+    return this.toUsuarioPublico(actualizado);
   }
 
   private parseFechaExpiracion(value?: string | null): Date | null {

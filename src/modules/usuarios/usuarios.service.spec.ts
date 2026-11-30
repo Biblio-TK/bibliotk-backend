@@ -30,6 +30,10 @@ describe('UsuariosService', () => {
       | 'dictaminarEnTransaccion'
       | 'findExpedienteCredencialByUsuarioId'
       | 'findByQrTokenHash'
+      | 'findPaginatedPersonal'
+      | 'crearPersonalEnTransaccion'
+      | 'actualizarPersonalEnTransaccion'
+      | 'bajaPersonalEnTransaccion'
     >
   >;
 
@@ -87,6 +91,10 @@ describe('UsuariosService', () => {
       dictaminarEnTransaccion: jest.fn(),
       findExpedienteCredencialByUsuarioId: jest.fn(),
       findByQrTokenHash: jest.fn(),
+      findPaginatedPersonal: jest.fn(),
+      crearPersonalEnTransaccion: jest.fn(),
+      actualizarPersonalEnTransaccion: jest.fn(),
+      bajaPersonalEnTransaccion: jest.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -375,6 +383,135 @@ describe('UsuariosService', () => {
 
       await expect(
         service.validarTokenQrMostrador(mockCredencialActiva.qrTokenHash),
+      ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('Gestión de personal (ADMIN)', () => {
+    const actorAdmin: AuthenticatedUser = {
+      id: mockAdmin.id,
+      email: mockAdmin.email,
+      matriculaOIdentificador: mockAdmin.matriculaOIdentificador,
+      rol: 'ADMIN',
+    };
+
+    const actorBiblio: AuthenticatedUser = {
+      id: '660e8400-e29b-41d4-a716-446655440088',
+      email: 'biblio@bibliotk.edu.mx',
+      matriculaOIdentificador: 'BIB-001',
+      rol: 'BIBLIOTECARIO',
+    };
+
+    const mockPersonalBiblio: UsuarioRecord = {
+      ...mockLectorPendiente,
+      id: '660e8400-e29b-41d4-a716-446655440088',
+      matriculaOIdentificador: 'BIB-001',
+      email: 'biblio@bibliotk.edu.mx',
+      rol: 'BIBLIOTECARIO',
+      estado: 'ACTIVO',
+    };
+
+    it('debe crear una cuenta de personal BIBLIOTECARIO con contraseña hasheada y auditoría', async () => {
+      repository.findByEmail.mockResolvedValue(undefined);
+      repository.findByMatricula.mockResolvedValue(undefined);
+      repository.crearPersonalEnTransaccion.mockResolvedValue(
+        mockPersonalBiblio,
+      );
+
+      const created = await service.crearPersonal(
+        {
+          matriculaOIdentificador: 'BIB-001',
+          nombre: 'Laura',
+          apellidos: 'Mendoza',
+          email: 'biblio@bibliotk.edu.mx',
+          password: 'StaffPassword#2026',
+          rol: 'BIBLIOTECARIO',
+        },
+        actorAdmin,
+        { direccionIp: '10.0.0.10', userAgent: 'AdminPanel/1.0' },
+      );
+
+      expect(created.rol).toBe('BIBLIOTECARIO');
+      expect('passwordHash' in created).toBe(false);
+      expect(repository.crearPersonalEnTransaccion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          rol: 'BIBLIOTECARIO',
+          actorId: actorAdmin.id,
+          direccionIp: '10.0.0.10',
+          userAgent: 'AdminPanel/1.0',
+        }),
+      );
+    });
+
+    it('debe rechazar con ForbiddenException si un BIBLIOTECARIO intenta crear personal', async () => {
+      await expect(
+        service.crearPersonal(
+          {
+            matriculaOIdentificador: 'BIB-002',
+            nombre: 'Laura',
+            apellidos: 'Mendoza',
+            email: 'biblio2@bibliotk.edu.mx',
+            password: 'StaffPassword#2026',
+            rol: 'BIBLIOTECARIO',
+          },
+          actorBiblio,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('debe impedir que un ADMIN degrade o desactive su propia cuenta', async () => {
+      repository.findById.mockResolvedValueOnce(mockAdmin);
+
+      await expect(
+        service.actualizarPersonal(
+          mockAdmin.id,
+          { rol: 'BIBLIOTECARIO' },
+          actorAdmin,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('debe rechazar con BadRequestException si se intenta editar un LECTOR desde el endpoint de personal', async () => {
+      repository.findById.mockResolvedValueOnce(mockLectorPendiente);
+
+      await expect(
+        service.actualizarPersonal(
+          mockLectorPendiente.id,
+          { estado: 'INACTIVO' },
+          actorAdmin,
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('debe permitir a un ADMIN actualizar estado/rol de otro miembro del personal y registrar cambio sensible', async () => {
+      repository.findById.mockResolvedValueOnce(mockPersonalBiblio);
+      repository.actualizarPersonalEnTransaccion.mockResolvedValueOnce({
+        ...mockPersonalBiblio,
+        rol: 'ADMIN',
+        estado: 'ACTIVO',
+      });
+
+      const updated = await service.actualizarPersonal(
+        mockPersonalBiblio.id,
+        { rol: 'ADMIN' },
+        actorAdmin,
+        { direccionIp: '10.0.0.11', userAgent: 'AdminPanel/1.0' },
+      );
+
+      expect(updated.rol).toBe('ADMIN');
+      expect(repository.actualizarPersonalEnTransaccion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          usuarioId: mockPersonalBiblio.id,
+          esCambioSensible: true,
+          direccionIp: '10.0.0.11',
+          userAgent: 'AdminPanel/1.0',
+        }),
+      );
+    });
+
+    it('debe impedir que un ADMIN se dé de baja a sí mismo', async () => {
+      await expect(
+        service.darDeBajaPersonal(mockAdmin.id, actorAdmin),
       ).rejects.toThrow(ForbiddenException);
     });
   });

@@ -4,6 +4,7 @@ import {
   desc,
   eq,
   ilike,
+  inArray,
   notInArray,
   or,
   sql,
@@ -26,6 +27,7 @@ import {
 import type { MetadatosForensesRequest } from '../../auditoria/utils/contexto-auditoria.util';
 import type { EstadoDictamen } from '../dto/dictaminar-usuario.dto';
 import type { FiltroUsuariosDto } from '../dto/filtro-usuarios.dto';
+import type { FiltroPersonalDto, RolPersonal } from '../dto/personal.dto';
 
 const ESTADOS_FUERA_DEL_PADRON = ['INACTIVO', 'RECHAZADO'] as const;
 
@@ -102,6 +104,32 @@ export interface RegenerarCredencialTxInput {
 
 export interface BajaLogicaTxInput {
   usuarioId: string;
+  actorId: string;
+  actorRol: RolUsuario;
+  direccionIp?: string | null;
+  userAgent?: string | null;
+}
+
+export interface CrearPersonalTxInput {
+  matriculaOIdentificador: string;
+  nombre: string;
+  apellidos: string;
+  email: string;
+  passwordHash: string;
+  rol: RolPersonal;
+  telefono: string | null;
+  fotografiaUrl: string | null;
+  carreraOArea: string | null;
+  actorId: string;
+  actorRol: RolUsuario;
+  direccionIp?: string | null;
+  userAgent?: string | null;
+}
+
+export interface ActualizarPersonalTxInput {
+  usuarioId: string;
+  cambios: Partial<NuevoUsuarioRecord>;
+  esCambioSensible: boolean;
   actorId: string;
   actorRol: RolUsuario;
   direccionIp?: string | null;
@@ -620,6 +648,193 @@ export class UsuariosRepository {
         datosNuevos: this.sanitizeUserForAudit(usuarioActualizado),
         detallesAdicionales:
           'Baja lógica del alumno: cuenta marcada INACTIVO y credencial QR deshabilitada.',
+        direccionIp: input.direccionIp ?? null,
+        userAgent: input.userAgent ?? null,
+      });
+
+      return usuarioActualizado;
+    });
+  }
+
+  async findPaginatedPersonal(
+    filtro: FiltroPersonalDto,
+  ): Promise<{ items: UsuarioRecord[]; totalItems: number }> {
+    const page = filtro.page ?? 1;
+    const limit = filtro.limit ?? 10;
+    const offset = (page - 1) * limit;
+
+    const conditions: SQL[] = [
+      inArray(usuarios.rol, ['ADMIN', 'BIBLIOTECARIO']),
+    ];
+
+    if (filtro.rol) {
+      conditions.push(eq(usuarios.rol, filtro.rol));
+    }
+
+    if (filtro.estado) {
+      conditions.push(eq(usuarios.estado, filtro.estado));
+    }
+
+    if (filtro.search && filtro.search.trim().length > 0) {
+      const pattern = `%${filtro.search.trim()}%`;
+      const searchCond = or(
+        ilike(usuarios.nombre, pattern),
+        ilike(usuarios.apellidos, pattern),
+        sql`${usuarios.nombre} || ' ' || ${usuarios.apellidos} ILIKE ${pattern}`,
+        ilike(usuarios.matriculaOIdentificador, pattern),
+        ilike(usuarios.email, pattern),
+      );
+      if (searchCond) {
+        conditions.push(searchCond);
+      }
+    }
+
+    const whereClause = and(...conditions);
+
+    const [countRow] = await this.db
+      .select({
+        count: sql<number>`CAST(COUNT(${usuarios.id}) AS INTEGER)`,
+      })
+      .from(usuarios)
+      .where(whereClause);
+
+    const totalItems = Number(countRow?.count ?? 0);
+
+    const items = await this.db
+      .select()
+      .from(usuarios)
+      .where(whereClause)
+      .orderBy(desc(usuarios.createdAt))
+      .limit(limit)
+      .offset(offset);
+
+    return { items, totalItems };
+  }
+
+  async crearPersonalEnTransaccion(
+    input: CrearPersonalTxInput,
+  ): Promise<UsuarioRecord> {
+    return this.db.transaction(async (tx) => {
+      const now = new Date();
+
+      const [personalCreado] = await tx
+        .insert(usuarios)
+        .values({
+          matriculaOIdentificador: input.matriculaOIdentificador,
+          nombre: input.nombre,
+          apellidos: input.apellidos,
+          email: input.email,
+          passwordHash: input.passwordHash,
+          telefono: input.telefono,
+          fotografiaUrl: input.fotografiaUrl,
+          carreraOArea: input.carreraOArea,
+          rol: input.rol,
+          estado: 'ACTIVO',
+          limiteLibros: 5,
+          diasPrestamo: 14,
+          aprobadoPorId: input.actorId,
+          fechaAprobacion: now,
+          motivoRechazoOSuspension: null,
+          updatedAt: now,
+        })
+        .returning();
+
+      await tx.insert(logsSistema).values({
+        usuarioId: input.actorId,
+        rolEnMomento: input.actorRol,
+        nivel: 'INFO',
+        modulo: 'USUARIOS',
+        accion: 'CREAR_PERSONAL',
+        entidadAfectada: 'usuarios',
+        entidadId: personalCreado.id,
+        datosAnteriores: null,
+        datosNuevos: this.sanitizeUserForAudit(personalCreado),
+        detallesAdicionales: `Alta de cuenta de personal con rol ${personalCreado.rol}.`,
+        direccionIp: input.direccionIp ?? null,
+        userAgent: input.userAgent ?? null,
+      });
+
+      return personalCreado;
+    });
+  }
+
+  async actualizarPersonalEnTransaccion(
+    input: ActualizarPersonalTxInput,
+  ): Promise<UsuarioRecord> {
+    return this.db.transaction(async (tx) => {
+      const now = new Date();
+
+      const [usuarioAnterior] = await tx
+        .select()
+        .from(usuarios)
+        .where(eq(usuarios.id, input.usuarioId))
+        .limit(1);
+
+      const [usuarioActualizado] = await tx
+        .update(usuarios)
+        .set({
+          ...input.cambios,
+          updatedAt: now,
+        })
+        .where(eq(usuarios.id, input.usuarioId))
+        .returning();
+
+      await tx.insert(logsSistema).values({
+        usuarioId: input.actorId,
+        rolEnMomento: input.actorRol,
+        nivel: input.esCambioSensible ? 'WARNING' : 'INFO',
+        modulo: 'USUARIOS',
+        accion: 'ACTUALIZAR_PERSONAL',
+        entidadAfectada: 'usuarios',
+        entidadId: input.usuarioId,
+        datosAnteriores: usuarioAnterior
+          ? this.sanitizeUserForAudit(usuarioAnterior)
+          : null,
+        datosNuevos: this.sanitizeUserForAudit(usuarioActualizado),
+        detallesAdicionales: `Actualización de cuenta de personal (rol: ${usuarioActualizado.rol}, estado: ${usuarioActualizado.estado}).`,
+        direccionIp: input.direccionIp ?? null,
+        userAgent: input.userAgent ?? null,
+      });
+
+      return usuarioActualizado;
+    });
+  }
+
+  async bajaPersonalEnTransaccion(
+    input: BajaLogicaTxInput,
+  ): Promise<UsuarioRecord> {
+    return this.db.transaction(async (tx) => {
+      const now = new Date();
+
+      const [usuarioAnterior] = await tx
+        .select()
+        .from(usuarios)
+        .where(eq(usuarios.id, input.usuarioId))
+        .limit(1);
+
+      const [usuarioActualizado] = await tx
+        .update(usuarios)
+        .set({
+          estado: 'INACTIVO',
+          updatedAt: now,
+        })
+        .where(eq(usuarios.id, input.usuarioId))
+        .returning();
+
+      await tx.insert(logsSistema).values({
+        usuarioId: input.actorId,
+        rolEnMomento: input.actorRol,
+        nivel: 'WARNING',
+        modulo: 'USUARIOS',
+        accion: 'BAJA_PERSONAL',
+        entidadAfectada: 'usuarios',
+        entidadId: input.usuarioId,
+        datosAnteriores: usuarioAnterior
+          ? this.sanitizeUserForAudit(usuarioAnterior)
+          : null,
+        datosNuevos: this.sanitizeUserForAudit(usuarioActualizado),
+        detallesAdicionales:
+          'Baja lógica de personal de biblioteca: cuenta marcada como INACTIVO.',
         direccionIp: input.direccionIp ?? null,
         userAgent: input.userAgent ?? null,
       });
