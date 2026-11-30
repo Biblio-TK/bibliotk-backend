@@ -91,7 +91,14 @@ describe('UsuariosController', () => {
       estado: 'PENDIENTE',
     };
     const response: PaginatedUsuariosResponseDto = {
-      data: [{ ...mockUsuarioPublico, credencialQr: null }],
+      data: [
+        {
+          ...mockUsuarioPublico,
+          credencialQr: null,
+          conMora: false,
+          montoMora: 0,
+        },
+      ],
       meta: { page: 1, limit: 10, totalItems: 1, totalPages: 1 },
     };
     service.listarUsuarios.mockResolvedValue(response);
