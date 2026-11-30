@@ -18,9 +18,13 @@ describe('BooksService', () => {
     Pick<
       BooksRepository,
       | 'findByIsbn'
+      | 'findSummaryById'
+      | 'findCopiesByBookId'
       | 'createBookAndCopiesTransaction'
       | 'findPaginatedInventory'
       | 'updateCopyStatus'
+      | 'updateBookMetadataTransaction'
+      | 'retireBookCopiesTransaction'
     >
   >;
   let isbnMetadataProvider: jest.Mocked<
@@ -72,9 +76,13 @@ describe('BooksService', () => {
   beforeEach(async () => {
     booksRepository = {
       findByIsbn: jest.fn(),
+      findSummaryById: jest.fn(),
+      findCopiesByBookId: jest.fn(),
       createBookAndCopiesTransaction: jest.fn(),
       findPaginatedInventory: jest.fn(),
       updateCopyStatus: jest.fn(),
+      updateBookMetadataTransaction: jest.fn(),
+      retireBookCopiesTransaction: jest.fn(),
     };
 
     isbnMetadataProvider = {
@@ -213,9 +221,13 @@ describe('BooksService', () => {
         direccionIp: '10.0.0.15',
         userAgent: 'JestClient/1.0',
       });
+      const expectedYear = new Date().getFullYear();
+      const expectedCodePattern = new RegExp(
+        `^BTK-${expectedYear}-[A-Z0-9]{6}$`,
+      );
       expect(txCallArg?.copiesBatch.codigosInventario).toHaveLength(3);
       for (const code of txCallArg?.copiesBatch.codigosInventario ?? []) {
-        expect(code).toMatch(/^BTK-2026-[A-Z0-9]{6}$/);
+        expect(code).toMatch(expectedCodePattern);
       }
     });
   });
@@ -235,6 +247,119 @@ describe('BooksService', () => {
           estado: 'EN_REPARACION',
         }),
       ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('getBookCopies', () => {
+    it('debe devolver la ficha del libro y todos sus ejemplares incluyendo BAJA y EXTRAVIADO', async () => {
+      const retiredCopy: EjemplarRecord = {
+        ...mockCopyRecord,
+        id: '660e8400-e29b-41d4-a716-446655440002',
+        codigoInventario: 'BTK-2026-BAJA01',
+        estado: 'BAJA',
+        costoEstimado: '450.00',
+        donadorOProveedor: 'Editorial Demo',
+      };
+      booksRepository.findSummaryById.mockResolvedValue(mockBookRecord);
+      booksRepository.findCopiesByBookId.mockResolvedValue([
+        mockCopyRecord,
+        retiredCopy,
+      ]);
+
+      const result = await service.getBookCopies(mockBookRecord.id);
+
+      expect(result.book.id).toBe(mockBookRecord.id);
+      expect(result.copies).toHaveLength(2);
+      expect(result.copies[1].estado).toBe('BAJA');
+      expect(result.copies[1].costoEstimado).toBe('450.00');
+    });
+
+    it('debe lanzar NotFoundException si el libro no existe', async () => {
+      booksRepository.findSummaryById.mockResolvedValue(undefined);
+
+      await expect(service.getBookCopies(mockBookRecord.id)).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+  });
+
+  describe('updateBook', () => {
+    it('debe lanzar BadRequestException si no se proporciona ningún campo a actualizar', async () => {
+      await expect(service.updateBook(mockBookRecord.id, {})).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('debe actualizar los metadatos del libro y propagar el contexto de auditoría', async () => {
+      const updatedBook: BookSummaryRecord = {
+        ...mockBookRecord,
+        titulo: 'Clean Code (2nd Edition)',
+      };
+      booksRepository.updateBookMetadataTransaction.mockResolvedValue(
+        updatedBook,
+      );
+
+      const result = await service.updateBook(
+        mockBookRecord.id,
+        { titulo: 'Clean Code (2nd Edition)' },
+        {
+          usuarioId: '11111111-1111-4111-8111-111111111111',
+          rolEnMomento: 'ADMIN',
+          direccionIp: '127.0.0.1',
+          userAgent: 'Jest/1.0',
+        },
+      );
+
+      expect(result.titulo).toBe('Clean Code (2nd Edition)');
+      expect(
+        booksRepository.updateBookMetadataTransaction,
+      ).toHaveBeenCalledWith(
+        mockBookRecord.id,
+        { titulo: 'Clean Code (2nd Edition)' },
+        expect.objectContaining({
+          usuarioId: '11111111-1111-4111-8111-111111111111',
+        }),
+      );
+    });
+
+    it('debe lanzar ConflictException si el ISBN actualizado ya existe en otro libro', async () => {
+      booksRepository.updateBookMetadataTransaction.mockRejectedValue({
+        code: '23505',
+      });
+
+      await expect(
+        service.updateBook(mockBookRecord.id, { isbn: '9780132350884' }),
+      ).rejects.toThrow(
+        'El código ISBN proporcionado ya se encuentra asignado a otro libro.',
+      );
+    });
+  });
+
+  describe('retireBook', () => {
+    it('debe lanzar ConflictException si el libro tiene ejemplares actualmente prestados', async () => {
+      booksRepository.retireBookCopiesTransaction.mockResolvedValue({
+        status: 'HAS_LOANED_COPIES',
+        loanedCount: 2,
+      });
+
+      await expect(service.retireBook(mockBookRecord.id)).rejects.toThrow(
+        'No es posible dar de baja el libro porque tiene 2 ejemplar(es) actualmente en préstamo.',
+      );
+    });
+
+    it('debe retornar el libro y el conteo de ejemplares dados de baja', async () => {
+      booksRepository.retireBookCopiesTransaction.mockResolvedValue({
+        status: 'OK',
+        result: {
+          book: mockBookRecord,
+          ejemplaresDadosDeBaja: 3,
+        },
+      });
+
+      const result = await service.retireBook(mockBookRecord.id);
+
+      expect(result.ejemplaresDadosDeBaja).toBe(3);
+      expect(result.book.id).toBe(mockBookRecord.id);
     });
   });
 });

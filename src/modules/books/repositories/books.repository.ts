@@ -1,5 +1,16 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { and, desc, eq, exists, ilike, or, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  ilike,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import {
   DRIZZLE_DB,
   type DrizzleDatabase,
@@ -103,6 +114,28 @@ export interface UpdateCopyStatusChanges {
   observacionesCondicion?: string | null;
 }
 
+export interface UpdateBookMetadataChanges {
+  isbn?: string | null;
+  titulo?: string;
+  subtitulo?: string | null;
+  autor?: string;
+  editorial?: string | null;
+  anioPublicacion?: number | null;
+  edicion?: string | null;
+  idioma?: string | null;
+  numeroPaginas?: number | null;
+  descripcion?: string | null;
+  portadaUrl?: string | null;
+  formato?: FormatoMaterial;
+  urlRecursoDigital?: string | null;
+  categoria?: string | null;
+}
+
+export interface RetireBookResult {
+  book: BookSummaryRecord;
+  ejemplaresDadosDeBaja: number;
+}
+
 @Injectable()
 export class BooksRepository {
   constructor(@Inject(DRIZZLE_DB) private readonly db: DrizzleDatabase) {}
@@ -150,6 +183,49 @@ export class BooksRepository {
       .limit(1);
 
     return book;
+  }
+
+  async findSummaryById(id: string): Promise<BookSummaryRecord | undefined> {
+    const [row] = await this.db
+      .select({
+        id: libros.id,
+        isbn: libros.isbn,
+        titulo: libros.titulo,
+        subtitulo: libros.subtitulo,
+        autor: sql<string>`COALESCE(STRING_AGG(DISTINCT ${autores.nombreCompleto}, ', '), 'Autor Desconocido')`,
+        editorial: libros.editorial,
+        anioPublicacion: libros.anioPublicacion,
+        edicion: libros.edicion,
+        idioma: libros.idioma,
+        numeroPaginas: libros.numeroPaginas,
+        descripcion: libros.descripcion,
+        portadaUrl: sql<string>`COALESCE(${libros.portadaUrl}, ${DEFAULT_BOOK_COVER_PLACEHOLDER})`,
+        formato: libros.formato,
+        urlRecursoDigital: libros.urlRecursoDigital,
+        categoriaId: libros.categoriaId,
+        categoria: categorias.nombre,
+        extraidoDeApi: libros.extraidoDeApi,
+        registradoPorId: libros.registradoPorId,
+        createdAt: libros.createdAt,
+        updatedAt: libros.updatedAt,
+      })
+      .from(libros)
+      .leftJoin(categorias, eq(libros.categoriaId, categorias.id))
+      .leftJoin(librosAutores, eq(librosAutores.libroId, libros.id))
+      .leftJoin(autores, eq(librosAutores.autorId, autores.id))
+      .where(eq(libros.id, id))
+      .groupBy(libros.id, categorias.nombre)
+      .limit(1);
+
+    return row;
+  }
+
+  async findCopiesByBookId(bookId: string): Promise<EjemplarRecord[]> {
+    return this.db
+      .select()
+      .from(ejemplares)
+      .where(eq(ejemplares.libroId, bookId))
+      .orderBy(asc(ejemplares.codigoInventario), desc(ejemplares.createdAt));
   }
 
   async findCopyById(copyId: string): Promise<EjemplarRecord | undefined> {
@@ -582,6 +658,341 @@ export class BooksRepository {
       });
 
       return updatedCopy;
+    });
+  }
+
+  async updateBookMetadataTransaction(
+    bookId: string,
+    changes: UpdateBookMetadataChanges,
+    auditoria?: ContextoAuditoriaRequest,
+  ): Promise<BookSummaryRecord | undefined> {
+    return this.db.transaction(async (tx) => {
+      const [bookBefore] = await tx
+        .select({
+          id: libros.id,
+          isbn: libros.isbn,
+          titulo: libros.titulo,
+          subtitulo: libros.subtitulo,
+          autor: sql<string>`COALESCE(STRING_AGG(DISTINCT ${autores.nombreCompleto}, ', '), 'Autor Desconocido')`,
+          editorial: libros.editorial,
+          anioPublicacion: libros.anioPublicacion,
+          edicion: libros.edicion,
+          idioma: libros.idioma,
+          numeroPaginas: libros.numeroPaginas,
+          descripcion: libros.descripcion,
+          portadaUrl: sql<string>`COALESCE(${libros.portadaUrl}, ${DEFAULT_BOOK_COVER_PLACEHOLDER})`,
+          formato: libros.formato,
+          urlRecursoDigital: libros.urlRecursoDigital,
+          categoriaId: libros.categoriaId,
+          categoria: categorias.nombre,
+          extraidoDeApi: libros.extraidoDeApi,
+          registradoPorId: libros.registradoPorId,
+          createdAt: libros.createdAt,
+          updatedAt: libros.updatedAt,
+        })
+        .from(libros)
+        .leftJoin(categorias, eq(libros.categoriaId, categorias.id))
+        .leftJoin(librosAutores, eq(librosAutores.libroId, libros.id))
+        .leftJoin(autores, eq(librosAutores.autorId, autores.id))
+        .where(eq(libros.id, bookId))
+        .groupBy(libros.id, categorias.nombre)
+        .limit(1);
+
+      if (!bookBefore) {
+        return undefined;
+      }
+
+      let resolvedCategoriaId: number | null | undefined;
+      let resolvedCategoriaNombre = bookBefore.categoria;
+
+      if (changes.categoria !== undefined) {
+        if (
+          changes.categoria === null ||
+          changes.categoria.trim().length === 0
+        ) {
+          resolvedCategoriaId = null;
+          resolvedCategoriaNombre = null;
+        } else {
+          const cleanCategory = changes.categoria.trim().slice(0, 80);
+          const [existingCat] = await tx
+            .select()
+            .from(categorias)
+            .where(sql`LOWER(${categorias.nombre}) = LOWER(${cleanCategory})`)
+            .limit(1);
+
+          if (existingCat) {
+            resolvedCategoriaId = existingCat.id;
+            resolvedCategoriaNombre = existingCat.nombre;
+          } else {
+            const [createdCat] = await tx
+              .insert(categorias)
+              .values({ nombre: cleanCategory })
+              .returning();
+            resolvedCategoriaId = createdCat.id;
+            resolvedCategoriaNombre = createdCat.nombre;
+          }
+        }
+      }
+
+      const updatePayload: Partial<typeof libros.$inferInsert> = {
+        updatedAt: new Date(),
+      };
+
+      if (changes.isbn !== undefined) {
+        updatePayload.isbn = changes.isbn;
+      }
+      if (changes.titulo !== undefined) {
+        updatePayload.titulo = changes.titulo;
+      }
+      if (changes.subtitulo !== undefined) {
+        updatePayload.subtitulo = changes.subtitulo;
+      }
+      if (changes.editorial !== undefined) {
+        updatePayload.editorial = changes.editorial;
+      }
+      if (changes.anioPublicacion !== undefined) {
+        updatePayload.anioPublicacion = changes.anioPublicacion;
+      }
+      if (changes.edicion !== undefined) {
+        updatePayload.edicion = changes.edicion;
+      }
+      if (changes.idioma !== undefined) {
+        updatePayload.idioma = changes.idioma;
+      }
+      if (changes.numeroPaginas !== undefined) {
+        updatePayload.numeroPaginas = changes.numeroPaginas;
+      }
+      if (changes.descripcion !== undefined) {
+        updatePayload.descripcion = changes.descripcion;
+      }
+      if (changes.portadaUrl !== undefined) {
+        updatePayload.portadaUrl =
+          changes.portadaUrl && changes.portadaUrl.trim().length > 0
+            ? changes.portadaUrl.trim()
+            : DEFAULT_BOOK_COVER_PLACEHOLDER;
+      }
+      if (changes.formato !== undefined) {
+        updatePayload.formato = changes.formato;
+      }
+      if (changes.urlRecursoDigital !== undefined) {
+        updatePayload.urlRecursoDigital = changes.urlRecursoDigital;
+      }
+      if (resolvedCategoriaId !== undefined) {
+        updatePayload.categoriaId = resolvedCategoriaId;
+      }
+
+      const [updatedBook] = await tx
+        .update(libros)
+        .set(updatePayload)
+        .where(eq(libros.id, bookId))
+        .returning();
+
+      let resolvedAutor = bookBefore.autor;
+
+      if (changes.autor !== undefined) {
+        const authorNames = changes.autor
+          .split(',')
+          .map((name) => name.trim())
+          .filter((name) => name.length > 0);
+
+        await tx.delete(librosAutores).where(eq(librosAutores.libroId, bookId));
+
+        const linkedAuthors: string[] = [];
+        for (let idx = 0; idx < authorNames.length; idx += 1) {
+          const authorName = authorNames[idx].slice(0, 150);
+          let [existingAuthor] = await tx
+            .select()
+            .from(autores)
+            .where(sql`LOWER(${autores.nombreCompleto}) = LOWER(${authorName})`)
+            .limit(1);
+
+          if (!existingAuthor) {
+            const [createdAuthor] = await tx
+              .insert(autores)
+              .values({ nombreCompleto: authorName })
+              .returning();
+            existingAuthor = createdAuthor;
+          }
+
+          await tx
+            .insert(librosAutores)
+            .values({
+              libroId: bookId,
+              autorId: existingAuthor.id,
+              esAutorPrincipal: idx === 0,
+            })
+            .onConflictDoNothing();
+
+          linkedAuthors.push(existingAuthor.nombreCompleto);
+        }
+
+        resolvedAutor =
+          linkedAuthors.length > 0
+            ? linkedAuthors.join(', ')
+            : 'Autor Desconocido';
+      }
+
+      const summaryAfter: BookSummaryRecord = {
+        ...updatedBook,
+        autor: resolvedAutor,
+        categoria: resolvedCategoriaNombre,
+        portadaUrl: updatedBook.portadaUrl ?? DEFAULT_BOOK_COVER_PLACEHOLDER,
+      };
+
+      await tx.insert(logsSistema).values({
+        usuarioId: auditoria?.usuarioId ?? null,
+        rolEnMomento: auditoria?.rolEnMomento ?? null,
+        nivel: 'INFO',
+        modulo: 'INVENTARIO',
+        accion: 'ACTUALIZAR_LIBRO',
+        entidadAfectada: 'libros',
+        entidadId: bookId,
+        datosAnteriores: {
+          isbn: bookBefore.isbn,
+          titulo: bookBefore.titulo,
+          subtitulo: bookBefore.subtitulo,
+          autor: bookBefore.autor,
+          editorial: bookBefore.editorial,
+          anioPublicacion: bookBefore.anioPublicacion,
+          edicion: bookBefore.edicion,
+          idioma: bookBefore.idioma,
+          numeroPaginas: bookBefore.numeroPaginas,
+          descripcion: bookBefore.descripcion,
+          portadaUrl: bookBefore.portadaUrl,
+          formato: bookBefore.formato,
+          urlRecursoDigital: bookBefore.urlRecursoDigital,
+          categoria: bookBefore.categoria,
+        },
+        datosNuevos: {
+          isbn: summaryAfter.isbn,
+          titulo: summaryAfter.titulo,
+          subtitulo: summaryAfter.subtitulo,
+          autor: summaryAfter.autor,
+          editorial: summaryAfter.editorial,
+          anioPublicacion: summaryAfter.anioPublicacion,
+          edicion: summaryAfter.edicion,
+          idioma: summaryAfter.idioma,
+          numeroPaginas: summaryAfter.numeroPaginas,
+          descripcion: summaryAfter.descripcion,
+          portadaUrl: summaryAfter.portadaUrl,
+          formato: summaryAfter.formato,
+          urlRecursoDigital: summaryAfter.urlRecursoDigital,
+          categoria: summaryAfter.categoria,
+        },
+        detallesAdicionales: `Ficha bibliográfica "${summaryAfter.titulo}" actualizada.`,
+        direccionIp: auditoria?.direccionIp ?? null,
+        userAgent: auditoria?.userAgent ?? null,
+      });
+
+      return summaryAfter;
+    });
+  }
+
+  async retireBookCopiesTransaction(
+    bookId: string,
+    auditoria?: ContextoAuditoriaRequest,
+  ): Promise<
+    | { status: 'NOT_FOUND' }
+    | { status: 'HAS_LOANED_COPIES'; loanedCount: number }
+    | { status: 'OK'; result: RetireBookResult }
+  > {
+    return this.db.transaction(async (tx) => {
+      const [bookSummary] = await tx
+        .select({
+          id: libros.id,
+          isbn: libros.isbn,
+          titulo: libros.titulo,
+          subtitulo: libros.subtitulo,
+          autor: sql<string>`COALESCE(STRING_AGG(DISTINCT ${autores.nombreCompleto}, ', '), 'Autor Desconocido')`,
+          editorial: libros.editorial,
+          anioPublicacion: libros.anioPublicacion,
+          edicion: libros.edicion,
+          idioma: libros.idioma,
+          numeroPaginas: libros.numeroPaginas,
+          descripcion: libros.descripcion,
+          portadaUrl: sql<string>`COALESCE(${libros.portadaUrl}, ${DEFAULT_BOOK_COVER_PLACEHOLDER})`,
+          formato: libros.formato,
+          urlRecursoDigital: libros.urlRecursoDigital,
+          categoriaId: libros.categoriaId,
+          categoria: categorias.nombre,
+          extraidoDeApi: libros.extraidoDeApi,
+          registradoPorId: libros.registradoPorId,
+          createdAt: libros.createdAt,
+          updatedAt: libros.updatedAt,
+        })
+        .from(libros)
+        .leftJoin(categorias, eq(libros.categoriaId, categorias.id))
+        .leftJoin(librosAutores, eq(librosAutores.libroId, libros.id))
+        .leftJoin(autores, eq(librosAutores.autorId, autores.id))
+        .where(eq(libros.id, bookId))
+        .groupBy(libros.id, categorias.nombre)
+        .limit(1);
+
+      if (!bookSummary) {
+        return { status: 'NOT_FOUND' as const };
+      }
+
+      const [loanedRow] = await tx
+        .select({
+          count: sql<number>`CAST(COUNT(${ejemplares.id}) AS INTEGER)`,
+        })
+        .from(ejemplares)
+        .where(
+          and(
+            eq(ejemplares.libroId, bookId),
+            eq(ejemplares.estado, 'PRESTADO'),
+          ),
+        );
+
+      const loanedCount = Number(loanedRow?.count ?? 0);
+      if (loanedCount > 0) {
+        return { status: 'HAS_LOANED_COPIES' as const, loanedCount };
+      }
+
+      const retiredCopies = await tx
+        .update(ejemplares)
+        .set({
+          estado: 'BAJA',
+          updatedAt: new Date(),
+        })
+        .where(
+          and(eq(ejemplares.libroId, bookId), ne(ejemplares.estado, 'BAJA')),
+        )
+        .returning({
+          id: ejemplares.id,
+          codigoInventario: ejemplares.codigoInventario,
+        });
+
+      await tx.insert(logsSistema).values({
+        usuarioId: auditoria?.usuarioId ?? null,
+        rolEnMomento: auditoria?.rolEnMomento ?? null,
+        nivel: 'WARNING',
+        modulo: 'INVENTARIO',
+        accion: 'BAJA_LIBRO',
+        entidadAfectada: 'libros',
+        entidadId: bookId,
+        datosAnteriores: {
+          libroId: bookId,
+          titulo: bookSummary.titulo,
+          isbn: bookSummary.isbn,
+        },
+        datosNuevos: {
+          libroId: bookId,
+          ejemplaresDadosDeBaja: retiredCopies.length,
+          codigosInventario: retiredCopies.map((c) => c.codigoInventario),
+        },
+        detallesAdicionales: `Baja lógica del título "${bookSummary.titulo}": ${retiredCopies.length} ejemplar(es) pasado(s) a estado BAJA.`,
+        direccionIp: auditoria?.direccionIp ?? null,
+        userAgent: auditoria?.userAgent ?? null,
+      });
+
+      return {
+        status: 'OK' as const,
+        result: {
+          book: bookSummary,
+          ejemplaresDadosDeBaja: retiredCopies.length,
+        },
+      };
     });
   }
 }

@@ -624,6 +624,62 @@ export class PrestamosRepository {
     return row;
   }
 
+  async findPrestamosVigentesByEjemplarIdentifier(
+    identifier: string,
+  ): Promise<PrestamoDetalladoRow[]> {
+    await this.marcarPrestamosVencidos();
+
+    const trimmed = identifier.trim();
+    const normalizedIsbn = trimmed.replace(/[-\s]/g, '');
+    const estadoVigenteCondition = inArray(prestamos.estado, [
+      'ACTIVO',
+      'VENCIDO',
+    ]);
+
+    const queryByCondition = (condition: SQL | undefined) =>
+      this.db
+        .select({
+          prestamo: prestamos,
+          lector: usuarios,
+          ejemplar: ejemplares,
+          libro: libros,
+          autor: sql<string>`COALESCE((
+            SELECT STRING_AGG(a.nombre_completo, ', ')
+            FROM libros_autores la
+            JOIN autores a ON a.id = la.autor_id
+            WHERE la.libro_id = ${libros.id}
+          ), 'Autor Desconocido')`,
+        })
+        .from(prestamos)
+        .innerJoin(usuarios, eq(prestamos.usuarioId, usuarios.id))
+        .innerJoin(ejemplares, eq(prestamos.ejemplarId, ejemplares.id))
+        .innerJoin(libros, eq(ejemplares.libroId, libros.id))
+        .where(and(estadoVigenteCondition, condition))
+        .orderBy(desc(prestamos.fechaPrestamo))
+        .limit(2);
+
+    if (UUID_REGEX.test(trimmed)) {
+      const byUuid = await queryByCondition(eq(ejemplares.id, trimmed));
+      if (byUuid.length > 0) {
+        return byUuid;
+      }
+    }
+
+    const byCodigo = await queryByCondition(
+      sql`LOWER(${ejemplares.codigoInventario}) = LOWER(${trimmed})`,
+    );
+    if (byCodigo.length > 0) {
+      return byCodigo;
+    }
+
+    const isbnCondition = or(
+      sql`LOWER(${libros.isbn}) = LOWER(${trimmed})`,
+      sql`REPLACE(REPLACE(LOWER(${libros.isbn}), '-', ''), ' ', '') = LOWER(${normalizedIsbn})`,
+    );
+
+    return queryByCondition(isbnCondition);
+  }
+
   async findPaginated(
     filtro: FiltroPrestamosDto,
   ): Promise<{ items: PrestamoDetalladoRow[]; totalItems: number }> {

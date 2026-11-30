@@ -323,6 +323,26 @@ describe('UsuariosController', () => {
               findById: jest.fn((id: string) =>
                 Promise.resolve(usuariosPorId[id]),
               ),
+              findByEmail: jest.fn().mockResolvedValue(undefined),
+              findByMatricula: jest.fn().mockResolvedValue(undefined),
+              findPaginatedPersonal: jest.fn().mockResolvedValue({
+                items: [usuarioBibliotecario, usuarioAdmin],
+                totalItems: 2,
+              }),
+              crearPersonalEnTransaccion: jest.fn().mockResolvedValue({
+                ...usuarioBibliotecario,
+                id: '660e8400-e29b-41d4-a716-446655440077',
+                matriculaOIdentificador: 'BIB-002',
+                email: 'nuevo.biblio@bibliotk.edu.mx',
+              }),
+              actualizarPersonalEnTransaccion: jest.fn().mockResolvedValue({
+                ...usuarioBibliotecario,
+                estado: 'SUSPENDIDO',
+              }),
+              bajaPersonalEnTransaccion: jest.fn().mockResolvedValue({
+                ...usuarioBibliotecario,
+                estado: 'INACTIVO',
+              }),
               dictaminarEnTransaccion: dictaminarEnTransaccionMock,
               findExpedienteCredencialByUsuarioId: jest.fn((id: string) => {
                 const usuario = usuariosPorId[id];
@@ -471,6 +491,68 @@ describe('UsuariosController', () => {
           userAgent: 'BiblioTK-Web/1.0',
         }),
       );
+    });
+
+    it('GET/POST/PATCH/DELETE /usuarios/personal debe ser exclusivo de ADMIN (401 sin token, 403 para LECTOR y BIBLIOTECARIO, 200/201 para ADMIN)', async () => {
+      const server = app.getHttpServer();
+
+      await request(server).get('/usuarios/personal').expect(401);
+
+      for (const actorSinPermiso of [lectorPropietario, usuarioBibliotecario]) {
+        const token = crearToken(actorSinPermiso);
+        await request(server)
+          .get('/usuarios/personal')
+          .set('Authorization', `Bearer ${token}`)
+          .expect(403);
+        await request(server)
+          .post('/usuarios/personal')
+          .set('Authorization', `Bearer ${token}`)
+          .send({
+            matriculaOIdentificador: 'BIB-002',
+            nombre: 'Laura',
+            apellidos: 'Mendoza',
+            email: 'nuevo.biblio@bibliotk.edu.mx',
+            password: 'Password#2026',
+            rol: 'BIBLIOTECARIO',
+          })
+          .expect(403);
+        await request(server)
+          .patch(`/usuarios/personal/${usuarioBibliotecario.id}`)
+          .set('Authorization', `Bearer ${token}`)
+          .send({ estado: 'SUSPENDIDO' })
+          .expect(403);
+        await request(server)
+          .delete(`/usuarios/personal/${usuarioBibliotecario.id}`)
+          .set('Authorization', `Bearer ${token}`)
+          .expect(403);
+      }
+
+      const tokenAdmin = crearToken(usuarioAdmin);
+      await request(server)
+        .get('/usuarios/personal')
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .expect(200);
+      await request(server)
+        .post('/usuarios/personal')
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({
+          matriculaOIdentificador: 'BIB-002',
+          nombre: 'Laura',
+          apellidos: 'Mendoza',
+          email: 'nuevo.biblio@bibliotk.edu.mx',
+          password: 'Password#2026',
+          rol: 'BIBLIOTECARIO',
+        })
+        .expect(201);
+      await request(server)
+        .patch(`/usuarios/personal/${usuarioBibliotecario.id}`)
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({ estado: 'SUSPENDIDO' })
+        .expect(200);
+      await request(server)
+        .delete(`/usuarios/personal/${usuarioBibliotecario.id}`)
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .expect(200);
     });
   });
 });

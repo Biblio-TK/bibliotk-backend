@@ -33,6 +33,7 @@ describe('PrestamosService', () => {
       | 'findEjemplarByIdentifier'
       | 'crearPrestamoEnTransaccion'
       | 'findDetailedById'
+      | 'findPrestamosVigentesByEjemplarIdentifier'
       | 'devolverPrestamoEnTransaccion'
       | 'renovarPrestamoEnTransaccion'
       | 'findPaginated'
@@ -181,6 +182,7 @@ describe('PrestamosService', () => {
         .fn()
         .mockImplementation(() => Promise.resolve(buildMockPrestamoRecord())),
       findDetailedById: jest.fn(),
+      findPrestamosVigentesByEjemplarIdentifier: jest.fn(),
       devolverPrestamoEnTransaccion: jest.fn(),
       renovarPrestamoEnTransaccion: jest.fn(),
       findPaginated: jest.fn(),
@@ -443,6 +445,80 @@ describe('PrestamosService', () => {
 
       expect(result.multasGeneradas).toHaveLength(0);
       expect(result.mensajeResumen).toContain('Advertencia:');
+    });
+  });
+
+  describe('registrarDevolucionPorEjemplar', () => {
+    it('debe localizar el préstamo vigente por código de inventario o ISBN y procesar la devolución', async () => {
+      const prestamoRow: PrestamoDetalladoRow = {
+        prestamo: buildMockPrestamoRecord(),
+        lector: mockLector,
+        ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
+        libro: mockLibro,
+        autor: 'Robert C. Martin',
+      };
+      repository.findPrestamosVigentesByEjemplarIdentifier.mockResolvedValueOnce(
+        [prestamoRow],
+      );
+      repository.devolverPrestamoEnTransaccion.mockResolvedValueOnce({
+        prestamo: {
+          ...prestamoRow.prestamo,
+          estado: 'DEVUELTO',
+          fechaDevolucionReal: new Date(),
+        },
+        multasGeneradas: [],
+      });
+
+      const result = await service.registrarDevolucionPorEjemplar(
+        {
+          identificadorEjemplar: 'BTK-2026-CC0001',
+          devueltoConDanos: false,
+        },
+        bibliotecarioActor,
+        { direccionIp: '10.0.0.5', userAgent: 'BiblioTK-Desk/1.0' },
+      );
+
+      expect(result.prestamo.estado).toBe('DEVUELTO');
+      expect(repository.devolverPrestamoEnTransaccion).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prestamoId: prestamoRow.prestamo.id,
+          direccionIp: '10.0.0.5',
+          userAgent: 'BiblioTK-Desk/1.0',
+        }),
+      );
+    });
+
+    it('debe lanzar NotFoundException si no existe préstamo vigente para el ejemplar escaneado', async () => {
+      repository.findPrestamosVigentesByEjemplarIdentifier.mockResolvedValueOnce(
+        [],
+      );
+
+      await expect(
+        service.registrarDevolucionPorEjemplar(
+          { identificadorEjemplar: 'BTK-INEXISTENTE', devueltoConDanos: false },
+          bibliotecarioActor,
+        ),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('debe lanzar ConflictException si existen múltiples préstamos vigentes para el mismo ISBN', async () => {
+      const prestamoRow: PrestamoDetalladoRow = {
+        prestamo: buildMockPrestamoRecord(),
+        lector: mockLector,
+        ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
+        libro: mockLibro,
+        autor: 'Robert C. Martin',
+      };
+      repository.findPrestamosVigentesByEjemplarIdentifier.mockResolvedValueOnce(
+        [prestamoRow, prestamoRow],
+      );
+
+      await expect(
+        service.registrarDevolucionPorEjemplar(
+          { identificadorEjemplar: '9780132350884', devueltoConDanos: false },
+          bibliotecarioActor,
+        ),
+      ).rejects.toThrow(ConflictException);
     });
   });
 

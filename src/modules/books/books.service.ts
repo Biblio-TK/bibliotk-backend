@@ -13,13 +13,17 @@ import {
 import type { ContextoAuditoriaRequest } from '../auditoria/interfaces/auditoria.interface';
 import type { CreateBookInventoryDto } from './dto/create-book-inventory.dto';
 import type { InventoryQueryDto } from './dto/inventory-query.dto';
+import type { UpdateBookDto } from './dto/update-book.dto';
 import type { UpdateCopyStatusDto } from './dto/update-copy-status.dto';
 import type { IsbnLookupResult } from './interfaces/external-isbn.interface';
 import { IsbnMetadataProvider } from './providers/isbn-metadata.provider';
 import {
   BooksRepository,
+  type BookSummaryRecord,
   type CreatedBookBatchResult,
   type InventoryBookItem,
+  type RetireBookResult,
+  type UpdateBookMetadataChanges,
   type UpdateCopyStatusChanges,
 } from './repositories/books.repository';
 
@@ -36,7 +40,6 @@ export interface PaginatedInventoryResponse {
 }
 
 const INTERNAL_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const INTERNAL_CODE_YEAR = 2026;
 const INTERNAL_CODE_SUFFIX_LENGTH = 6;
 
 @Injectable()
@@ -224,6 +227,135 @@ export class BooksService {
     return updatedCopy;
   }
 
+  async getBookCopies(
+    bookId: string,
+  ): Promise<{ book: BookSummaryRecord; copies: EjemplarRecord[] }> {
+    const book = await this.booksRepository.findSummaryById(bookId);
+
+    if (!book) {
+      throw new NotFoundException(
+        `No se encontró el libro con identificador ${bookId}.`,
+      );
+    }
+
+    const copies = await this.booksRepository.findCopiesByBookId(bookId);
+    return { book, copies };
+  }
+
+  async updateBook(
+    bookId: string,
+    dto: UpdateBookDto,
+    auditoria?: ContextoAuditoriaRequest,
+  ): Promise<BookSummaryRecord> {
+    const changes: UpdateBookMetadataChanges = {};
+
+    if (dto.isbn !== undefined) {
+      changes.isbn = dto.isbn ? this.normalizeIsbn(dto.isbn) : null;
+    }
+    if (dto.titulo !== undefined) {
+      changes.titulo = dto.titulo.trim();
+    }
+    if (dto.subtitulo !== undefined) {
+      changes.subtitulo = dto.subtitulo?.trim() ?? null;
+    }
+    if (dto.autor !== undefined) {
+      changes.autor = dto.autor.trim();
+    }
+    if (dto.editorial !== undefined) {
+      changes.editorial = dto.editorial?.trim() ?? null;
+    }
+    if (dto.anioPublicacion !== undefined) {
+      changes.anioPublicacion = dto.anioPublicacion;
+    }
+    if (dto.edicion !== undefined) {
+      changes.edicion = dto.edicion?.trim() ?? null;
+    }
+    if (dto.idioma !== undefined) {
+      changes.idioma = dto.idioma?.trim() ?? null;
+    }
+    if (dto.numeroPaginas !== undefined) {
+      changes.numeroPaginas = dto.numeroPaginas;
+    }
+    if (dto.descripcion !== undefined) {
+      changes.descripcion = dto.descripcion?.trim() ?? null;
+    }
+    if (dto.portadaUrl !== undefined) {
+      changes.portadaUrl = dto.portadaUrl?.trim() ?? null;
+    }
+    if (dto.formato !== undefined) {
+      changes.formato = dto.formato;
+    }
+    if (dto.urlRecursoDigital !== undefined) {
+      changes.urlRecursoDigital = dto.urlRecursoDigital?.trim() ?? null;
+    }
+    if (dto.categoria !== undefined) {
+      changes.categoria = dto.categoria?.trim() ?? null;
+    }
+
+    if (Object.keys(changes).length === 0) {
+      throw new BadRequestException(
+        'Debe proporcionar al menos un campo para actualizar la ficha bibliográfica.',
+      );
+    }
+
+    try {
+      const updated = await this.booksRepository.updateBookMetadataTransaction(
+        bookId,
+        changes,
+        auditoria,
+      );
+
+      if (!updated) {
+        throw new NotFoundException(
+          `No se encontró el libro con identificador ${bookId}.`,
+        );
+      }
+
+      return updated;
+    } catch (error: unknown) {
+      if (
+        error instanceof NotFoundException ||
+        error instanceof BadRequestException
+      ) {
+        throw error;
+      }
+
+      if (this.isUniqueConstraintError(error)) {
+        throw new ConflictException(
+          'El código ISBN proporcionado ya se encuentra asignado a otro libro.',
+        );
+      }
+
+      throw new InternalServerErrorException(
+        'No fue posible actualizar la ficha bibliográfica.',
+      );
+    }
+  }
+
+  async retireBook(
+    bookId: string,
+    auditoria?: ContextoAuditoriaRequest,
+  ): Promise<RetireBookResult> {
+    const outcome = await this.booksRepository.retireBookCopiesTransaction(
+      bookId,
+      auditoria,
+    );
+
+    if (outcome.status === 'NOT_FOUND') {
+      throw new NotFoundException(
+        `No se encontró el libro con identificador ${bookId}.`,
+      );
+    }
+
+    if (outcome.status === 'HAS_LOANED_COPIES') {
+      throw new ConflictException(
+        `No es posible dar de baja el libro porque tiene ${outcome.loanedCount} ejemplar(es) actualmente en préstamo.`,
+      );
+    }
+
+    return outcome.result;
+  }
+
   private normalizeIsbn(rawIsbn: string): string {
     return rawIsbn.replace(/[-\s]/g, '').trim().toUpperCase();
   }
@@ -247,7 +379,8 @@ export class BooksService {
       suffix += INTERNAL_CODE_ALPHABET[charIndex];
     }
 
-    return `BTK-${INTERNAL_CODE_YEAR}-${suffix}`;
+    const currentYear = new Date().getFullYear();
+    return `BTK-${currentYear}-${suffix}`;
   }
 
   private isUniqueConstraintError(error: unknown): boolean {
@@ -256,6 +389,13 @@ export class BooksService {
     }
 
     const record = error as Record<string, unknown>;
-    return record.code === '23505';
+    if (record.code === '23505') {
+      return true;
+    }
+    const cause = record.cause;
+    if (typeof cause === 'object' && cause !== null) {
+      return (cause as Record<string, unknown>).code === '23505';
+    }
+    return false;
   }
 }

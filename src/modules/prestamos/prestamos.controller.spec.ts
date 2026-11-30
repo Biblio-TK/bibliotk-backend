@@ -21,6 +21,7 @@ describe('PrestamosController', () => {
       | 'listarPrestamos'
       | 'obtenerPrestamoPorId'
       | 'registrarDevolucionPorId'
+      | 'registrarDevolucionPorEjemplar'
       | 'renovarPrestamo'
     >
   >;
@@ -78,6 +79,7 @@ describe('PrestamosController', () => {
       listarPrestamos: jest.fn(),
       obtenerPrestamoPorId: jest.fn().mockResolvedValue(mockPrestamoDto),
       registrarDevolucionPorId: jest.fn(),
+      registrarDevolucionPorEjemplar: jest.fn(),
       renovarPrestamo: jest.fn().mockResolvedValue(mockPrestamoDto),
     };
 
@@ -122,6 +124,36 @@ describe('PrestamosController', () => {
     expect(result).toEqual(devolucionMock);
     expect(service.registrarDevolucionPorId).toHaveBeenCalledWith(
       mockPrestamoDto.id,
+      dto,
+      mockActor,
+      {
+        direccionIp: null,
+        userAgent: null,
+      },
+    );
+  });
+
+  it('debe delegar registrarDevolucionPorEjemplar() en PrestamosService', async () => {
+    const devolucionMock: ResultadoDevolucionDto = {
+      prestamo: { ...mockPrestamoDto, estado: 'DEVUELTO' },
+      multasGeneradas: [],
+      mensajeResumen: 'Devolución registrada en tiempo.',
+    };
+    service.registrarDevolucionPorEjemplar.mockResolvedValueOnce(
+      devolucionMock,
+    );
+
+    const dto = {
+      identificadorEjemplar: 'BTK-2026-CC0001',
+      devueltoConDanos: false,
+    };
+    const result = await controller.registrarDevolucionPorEjemplar(
+      dto,
+      mockActor,
+    );
+
+    expect(result).toEqual(devolucionMock);
+    expect(service.registrarDevolucionPorEjemplar).toHaveBeenCalledWith(
       dto,
       mockActor,
       {

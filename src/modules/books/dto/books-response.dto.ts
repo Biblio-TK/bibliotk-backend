@@ -414,3 +414,28 @@ export class PaginatedInventoryResponseDto {
    */
   meta!: PaginationMetadataDto;
 }
+
+export class BookCopiesAdminResponseDto {
+  /**
+   * Ficha bibliográfica del libro consultado.
+   */
+  book!: BookDto;
+
+  /**
+   * Listado completo de ejemplares físicos del título, incluyendo estado BAJA, EXTRAVIADO y datos administrativos.
+   */
+  copies!: BookCopyDto[];
+}
+
+export class RetireBookResponseDto {
+  /**
+   * Ficha bibliográfica dada de baja.
+   */
+  book!: BookDto;
+
+  /**
+   * Cantidad de ejemplares físicos actualizados a estado BAJA.
+   * @example 3
+   */
+  ejemplaresDadosDeBaja!: number;
+}
