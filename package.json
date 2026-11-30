@@ -28,6 +28,7 @@
     "@nestjs/jwt": "^12.0.3",
     "@nestjs/passport": "^12.0.0",
     "@nestjs/platform-express": "^11.0.1",
+    "@nestjs/schedule": "^12.0.4",
     "@nestjs/swagger": "^11.4.7",
     "@scalar/nestjs-api-reference": "^1.2.30",
     "bcrypt": "^6.0.0",
@@ -86,7 +87,7 @@
       "^.+\\.(t|j)s$": "ts-jest"
     },
     "transformIgnorePatterns": [
-      "node_modules/(?!(@nestjs/(config|jwt|passport))/)"
+      "node_modules/(?!(@nestjs/(config|jwt|passport|schedule)|cron)/)"
     ],
     "collectCoverageFrom": [
       "**/*.(t|j)s"
