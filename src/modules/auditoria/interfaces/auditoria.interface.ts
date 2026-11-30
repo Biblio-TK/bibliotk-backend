@@ -3,14 +3,6 @@ import type {
   RolUsuario,
 } from '../../../database/schema/multas-auditoria.schema';
 
-export interface AuditMetadata {
-  modulo: string;
-  accion: string;
-  nivel?: NivelLog;
-  entidadAfectada?: string;
-  detallesAdicionales?: string;
-}
-
 export interface CrearLogSistemaInterface {
   usuarioId?: string | null;
   rolEnMomento?: RolUsuario | null;

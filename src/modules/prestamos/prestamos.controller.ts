@@ -8,8 +8,10 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
@@ -27,6 +29,7 @@ import { Roles } from '../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
+import { extraerMetadatosForenses } from '../auditoria/utils/contexto-auditoria.util';
 import { CrearPrestamoDto } from './dto/crear-prestamo.dto';
 import { FiltroPrestamosDto } from './dto/filtro-prestamos.dto';
 import {
@@ -88,8 +91,13 @@ export class PrestamosController {
   async registrarPrestamo(
     @Body() dto: CrearPrestamoDto,
     @CurrentUser() actor: AuthenticatedUser,
+    @Req() req?: Request,
   ): Promise<PrestamoDetalladoDto> {
-    return this.prestamosService.registrarPrestamo(dto, actor);
+    return this.prestamosService.registrarPrestamo(
+      dto,
+      actor,
+      extraerMetadatosForenses(req),
+    );
   }
 
   /**
@@ -229,11 +237,13 @@ export class PrestamosController {
     @Param() params: PrestamoIdParamDto,
     @Body() dto: RegistrarDevolucionDto,
     @CurrentUser() actor: AuthenticatedUser,
+    @Req() req?: Request,
   ): Promise<ResultadoDevolucionDto> {
     return this.prestamosService.registrarDevolucionPorId(
       params.id,
       dto,
       actor,
+      extraerMetadatosForenses(req),
     );
   }
 
@@ -267,7 +277,12 @@ export class PrestamosController {
   async renovarPrestamo(
     @Param() params: PrestamoIdParamDto,
     @CurrentUser() actor: AuthenticatedUser,
+    @Req() req?: Request,
   ): Promise<PrestamoDetalladoDto> {
-    return this.prestamosService.renovarPrestamo(params.id, actor);
+    return this.prestamosService.renovarPrestamo(
+      params.id,
+      actor,
+      extraerMetadatosForenses(req),
+    );
   }
 }

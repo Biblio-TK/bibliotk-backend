@@ -23,6 +23,7 @@ import {
   type UsuarioPublicoRecord,
   type UsuarioRecord,
 } from '../../../database/schema/usuarios.schema';
+import type { MetadatosForensesRequest } from '../../auditoria/utils/contexto-auditoria.util';
 import type { EstadoDictamen } from '../dto/dictaminar-usuario.dto';
 import type { FiltroUsuariosDto } from '../dto/filtro-usuarios.dto';
 
@@ -51,6 +52,8 @@ export interface DictaminarUsuarioTxInput {
   motivoRechazoOSuspension: string | null;
   fechaExpiracionCredencial: Date | null;
   qrTokenHash: string | null;
+  direccionIp?: string | null;
+  userAgent?: string | null;
 }
 
 export interface DictaminarUsuarioTxResult {
@@ -73,6 +76,8 @@ export interface CrearAlumnoTxInput {
   qrTokenHash: string;
   actorId: string;
   actorRol: RolUsuario;
+  direccionIp?: string | null;
+  userAgent?: string | null;
 }
 
 export interface ActualizarAlumnoTxInput {
@@ -82,6 +87,8 @@ export interface ActualizarAlumnoTxInput {
   fechaExpiracionCredencial: Date | null;
   actorId: string;
   actorRol: RolUsuario;
+  direccionIp?: string | null;
+  userAgent?: string | null;
 }
 
 export interface RegenerarCredencialTxInput {
@@ -89,12 +96,16 @@ export interface RegenerarCredencialTxInput {
   qrTokenHash: string;
   actorId: string;
   actorRol: RolUsuario;
+  direccionIp?: string | null;
+  userAgent?: string | null;
 }
 
 export interface BajaLogicaTxInput {
   usuarioId: string;
   actorId: string;
   actorRol: RolUsuario;
+  direccionIp?: string | null;
+  userAgent?: string | null;
 }
 
 export interface KpisUsuariosRow {
@@ -142,13 +153,31 @@ export class UsuariosRepository {
     return user;
   }
 
-  async createSolicitud(data: NuevoUsuarioRecord): Promise<UsuarioRecord> {
-    const [createdUser] = await this.db
-      .insert(usuarios)
-      .values(data)
-      .returning();
+  async createSolicitud(
+    data: NuevoUsuarioRecord,
+    meta?: MetadatosForensesRequest,
+  ): Promise<UsuarioRecord> {
+    return this.db.transaction(async (tx) => {
+      const [createdUser] = await tx.insert(usuarios).values(data).returning();
 
-    return createdUser;
+      await tx.insert(logsSistema).values({
+        usuarioId: createdUser.id,
+        rolEnMomento: createdUser.rol,
+        nivel: 'INFO',
+        modulo: 'USUARIOS',
+        accion: 'CREAR_SOLICITUD_INSCRIPCION',
+        entidadAfectada: 'usuarios',
+        entidadId: createdUser.id,
+        datosAnteriores: null,
+        datosNuevos: this.sanitizeUserForAudit(createdUser),
+        detallesAdicionales:
+          'Solicitud de inscripción de lector registrada en estado PENDIENTE.',
+        direccionIp: meta?.direccionIp ?? null,
+        userAgent: meta?.userAgent ?? null,
+      });
+
+      return createdUser;
+    });
   }
 
   async findPaginated(
@@ -306,6 +335,8 @@ export class UsuariosRepository {
             : null,
           datosNuevos: this.sanitizeUserForAudit(usuarioActualizado),
           detallesAdicionales: `Solicitud aprobada (estado ACTIVO) y credencial digital QR emitida/reactivada.`,
+          direccionIp: input.direccionIp ?? null,
+          userAgent: input.userAgent ?? null,
         });
 
         return {
@@ -356,6 +387,8 @@ export class UsuariosRepository {
           : null,
         datosNuevos: this.sanitizeUserForAudit(usuarioActualizado),
         detallesAdicionales: `Cuenta dictaminada a ${input.nuevoEstado}. Motivo: ${input.motivoRechazoOSuspension ?? 'N/A'}`,
+        direccionIp: input.direccionIp ?? null,
+        userAgent: input.userAgent ?? null,
       });
 
       return {
@@ -417,6 +450,8 @@ export class UsuariosRepository {
         datosNuevos: this.sanitizeUserForAudit(usuarioCreado),
         detallesAdicionales:
           'Alta directa de alumno (rol LECTOR, estado ACTIVO) y emisión de credencial digital QR.',
+        direccionIp: input.direccionIp ?? null,
+        userAgent: input.userAgent ?? null,
       });
 
       return {
@@ -471,6 +506,8 @@ export class UsuariosRepository {
         datosNuevos: this.sanitizeUserForAudit(usuarioActualizado),
         detallesAdicionales:
           'Actualización de datos del alumno. El rol se mantiene fijo en LECTOR.',
+        direccionIp: input.direccionIp ?? null,
+        userAgent: input.userAgent ?? null,
       });
 
       return usuarioActualizado;
@@ -532,6 +569,8 @@ export class UsuariosRepository {
         },
         detallesAdicionales:
           'Regeneración del código QR: el token anterior quedó revocado y se emitió uno nuevo.',
+        direccionIp: input.direccionIp ?? null,
+        userAgent: input.userAgent ?? null,
       });
 
       return credencialRegenerada;
@@ -581,6 +620,8 @@ export class UsuariosRepository {
         datosNuevos: this.sanitizeUserForAudit(usuarioActualizado),
         detallesAdicionales:
           'Baja lógica del alumno: cuenta marcada INACTIVO y credencial QR deshabilitada.',
+        direccionIp: input.direccionIp ?? null,
+        userAgent: input.userAgent ?? null,
       });
 
       return usuarioActualizado;

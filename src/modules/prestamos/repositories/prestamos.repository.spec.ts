@@ -183,6 +183,7 @@ describe('PrestamosRepository', () => {
       };
 
       const multasInsertCalls: unknown[] = [];
+      const logsInsertCalls: unknown[] = [];
       const multasUpdateSetPayloads: unknown[] = [];
 
       const txMock = {
@@ -226,6 +227,7 @@ describe('PrestamosRepository', () => {
               multasInsertCalls.push(payload);
             }
             if (table === logsSistema) {
+              logsInsertCalls.push(payload);
               return Promise.resolve(undefined);
             }
             return {
@@ -242,8 +244,11 @@ describe('PrestamosRepository', () => {
         ),
       });
 
-      const result =
-        await repo.devolverPrestamoEnTransaccion(baseDevolverInput);
+      const result = await repo.devolverPrestamoEnTransaccion({
+        ...baseDevolverInput,
+        direccionIp: '192.168.100.5',
+        userAgent: 'BiblioTK-Desk/1.0',
+      });
 
       expect(multasInsertCalls).toHaveLength(0);
       expect(multasUpdateSetPayloads).toHaveLength(1);
@@ -252,6 +257,15 @@ describe('PrestamosRepository', () => {
         monto: '75.00',
         updatedAt: baseDevolverInput.fechaDevolucionReal,
       });
+      expect(logsInsertCalls).toHaveLength(1);
+      expect(logsInsertCalls[0]).toEqual(
+        expect.objectContaining({
+          modulo: 'PRESTAMOS',
+          accion: 'REGISTRAR_DEVOLUCION',
+          direccionIp: '192.168.100.5',
+          userAgent: 'BiblioTK-Desk/1.0',
+        }),
+      );
       expect(result.multasGeneradas).toEqual([multaActualizada]);
     });
 

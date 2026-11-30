@@ -98,7 +98,10 @@ describe('PrestamosController', () => {
     const result = await controller.registrarPrestamo(dto, mockActor);
 
     expect(result).toEqual(mockPrestamoDto);
-    expect(service.registrarPrestamo).toHaveBeenCalledWith(dto, mockActor);
+    expect(service.registrarPrestamo).toHaveBeenCalledWith(dto, mockActor, {
+      direccionIp: null,
+      userAgent: null,
+    });
   });
 
   it('debe delegar registrarDevolucionPorId() en PrestamosService', async () => {
@@ -121,6 +124,10 @@ describe('PrestamosController', () => {
       mockPrestamoDto.id,
       dto,
       mockActor,
+      {
+        direccionIp: null,
+        userAgent: null,
+      },
     );
   });
 
@@ -134,6 +141,10 @@ describe('PrestamosController', () => {
     expect(service.renovarPrestamo).toHaveBeenCalledWith(
       mockPrestamoDto.id,
       mockActor,
+      {
+        direccionIp: null,
+        userAgent: null,
+      },
     );
   });
 

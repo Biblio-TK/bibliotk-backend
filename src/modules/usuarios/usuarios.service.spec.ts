@@ -130,7 +130,10 @@ describe('UsuariosService', () => {
       repository.findByMatricula.mockResolvedValue(undefined);
       repository.createSolicitud.mockResolvedValue(mockLectorPendiente);
 
-      const result = await service.crearSolicitud(solicitudDto);
+      const result = await service.crearSolicitud(solicitudDto, {
+        direccionIp: '203.0.113.10',
+        userAgent: 'Mozilla/5.0',
+      });
 
       expect(repository.findByEmail).toHaveBeenCalledWith(
         'mfernanda.gonzalez@universidad.edu.mx',
@@ -139,8 +142,13 @@ describe('UsuariosService', () => {
       expect(repository.createSolicitud).toHaveBeenCalledTimes(1);
 
       const payloadInsertado = repository.createSolicitud.mock.calls[0][0];
+      const metaInsertada = repository.createSolicitud.mock.calls[0][1];
       expect(payloadInsertado.rol).toBe('LECTOR');
       expect(payloadInsertado.estado).toBe('PENDIENTE');
+      expect(metaInsertada).toEqual({
+        direccionIp: '203.0.113.10',
+        userAgent: 'Mozilla/5.0',
+      });
       expect(
         await bcrypt.compare('Password#2026', payloadInsertado.passwordHash),
       ).toBe(true);

@@ -10,6 +10,7 @@ import {
   DEFAULT_BOOK_COVER_PLACEHOLDER,
   type EjemplarRecord,
 } from '../../database/schema/books.schema';
+import type { ContextoAuditoriaRequest } from '../auditoria/interfaces/auditoria.interface';
 import type { CreateBookInventoryDto } from './dto/create-book-inventory.dto';
 import type { InventoryQueryDto } from './dto/inventory-query.dto';
 import type { UpdateCopyStatusDto } from './dto/update-copy-status.dto';
@@ -93,6 +94,7 @@ export class BooksService {
 
   async createInventoryBatch(
     dto: CreateBookInventoryDto,
+    auditoria?: ContextoAuditoriaRequest,
   ): Promise<CreatedBookBatchResult> {
     const normalizedIsbn = dto.isbn ? this.normalizeIsbn(dto.isbn) : null;
     const resolvedPortadaUrl =
@@ -134,6 +136,7 @@ export class BooksService {
           donadorOProveedor: dto.donadorOProveedor?.trim() ?? null,
           observacionesCondicion: dto.observacionesCondicion?.trim() ?? null,
         },
+        auditoria,
       });
     } catch (error: unknown) {
       if (this.isUniqueConstraintError(error)) {
@@ -177,6 +180,7 @@ export class BooksService {
   async updateCopyStatus(
     copyId: string,
     dto: UpdateCopyStatusDto,
+    auditoria?: ContextoAuditoriaRequest,
   ): Promise<EjemplarRecord> {
     const changes: UpdateCopyStatusChanges = {};
 
@@ -208,6 +212,7 @@ export class BooksService {
     const updatedCopy = await this.booksRepository.updateCopyStatus(
       copyId,
       changes,
+      auditoria,
     );
 
     if (!updatedCopy) {

@@ -8,6 +8,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -22,9 +23,13 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import type { Request } from 'express';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
+import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
+import { extraerContextoAuditoria } from '../auditoria/utils/contexto-auditoria.util';
 import { BooksService } from './books.service';
 import {
   BookCopyDto,
@@ -112,8 +117,13 @@ export class BooksController {
   })
   async createInventoryBatch(
     @Body() createDto: CreateBookInventoryDto,
+    @CurrentUser() actor?: AuthenticatedUser,
+    @Req() req?: Request,
   ): Promise<CreatedBookBatchResponseDto> {
-    return this.booksService.createInventoryBatch(createDto);
+    return this.booksService.createInventoryBatch(
+      createDto,
+      extraerContextoAuditoria(req, actor),
+    );
   }
 
   /**
@@ -173,7 +183,13 @@ export class BooksController {
   async updateCopyStatus(
     @Param() params: CopyIdParamDto,
     @Body() updateDto: UpdateCopyStatusDto,
+    @CurrentUser() actor?: AuthenticatedUser,
+    @Req() req?: Request,
   ): Promise<BookCopyDto> {
-    return this.booksService.updateCopyStatus(params.id, updateDto);
+    return this.booksService.updateCopyStatus(
+      params.id,
+      updateDto,
+      extraerContextoAuditoria(req, actor),
+    );
   }
 }

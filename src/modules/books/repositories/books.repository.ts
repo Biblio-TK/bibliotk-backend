@@ -18,6 +18,8 @@ import {
   type NuevoEjemplarRecord,
   type TipoAdquisicion,
 } from '../../../database/schema/books.schema';
+import { logsSistema } from '../../../database/schema/multas-auditoria.schema';
+import type { ContextoAuditoriaRequest } from '../../auditoria/interfaces/auditoria.interface';
 import type { InventoryQueryDto } from '../dto/inventory-query.dto';
 
 export interface CreateBookMetadataInput {
@@ -53,6 +55,7 @@ export interface CreateCopiesBatchInput {
 export interface CreateBookWithCopiesTxInput {
   book: CreateBookMetadataInput;
   copiesBatch: CreateCopiesBatchInput;
+  auditoria?: ContextoAuditoriaRequest;
 }
 
 export interface BookSummaryRecord {
@@ -207,6 +210,8 @@ export class BooksRepository {
           ? input.book.portadaUrl.trim()
           : DEFAULT_BOOK_COVER_PLACEHOLDER;
 
+      const registradoPorId = input.auditoria?.usuarioId ?? null;
+
       if (!targetBook) {
         const [createdBook] = await tx
           .insert(libros)
@@ -225,6 +230,7 @@ export class BooksRepository {
             urlRecursoDigital: input.book.urlRecursoDigital ?? null,
             categoriaId,
             extraidoDeApi: input.book.extraidoDeApi ?? false,
+            registradoPorId,
           })
           .returning();
 
@@ -275,12 +281,40 @@ export class BooksRepository {
           donadorOProveedor: input.copiesBatch.donadorOProveedor ?? null,
           estado: 'DISPONIBLE',
           observacionesCondicion: input.copiesBatch.observacionesCondicion,
+          registradoPorId,
         }));
 
       const insertedCopies = await tx
         .insert(ejemplares)
         .values(copiesPayload)
         .returning();
+
+      await tx.insert(logsSistema).values({
+        usuarioId: registradoPorId,
+        rolEnMomento: input.auditoria?.rolEnMomento ?? null,
+        nivel: 'INFO',
+        modulo: 'INVENTARIO',
+        accion: reusedExistingBook
+          ? 'AGREGAR_EJEMPLARES_LIBRO'
+          : 'ALTA_LIBRO_INVENTARIO',
+        entidadAfectada: 'libros',
+        entidadId: targetBook.id,
+        datosAnteriores: null,
+        datosNuevos: {
+          libroId: targetBook.id,
+          isbn: targetBook.isbn,
+          titulo: targetBook.titulo,
+          reusedExistingBook,
+          registradoPorId,
+          cantidadEjemplares: insertedCopies.length,
+          codigosInventario: insertedCopies.map((c) => c.codigoInventario),
+        },
+        detallesAdicionales: reusedExistingBook
+          ? `Registro de ${insertedCopies.length} ejemplar(es) adicional(es) para "${targetBook.titulo}".`
+          : `Alta de ficha bibliográfica "${targetBook.titulo}" con ${insertedCopies.length} ejemplar(es) en inventario.`,
+        direccionIp: input.auditoria?.direccionIp ?? null,
+        userAgent: input.auditoria?.userAgent ?? null,
+      });
 
       return {
         book: {
@@ -461,36 +495,93 @@ export class BooksRepository {
   async updateCopyStatus(
     copyId: string,
     changes: UpdateCopyStatusChanges,
+    auditoria?: ContextoAuditoriaRequest,
   ): Promise<EjemplarRecord | undefined> {
-    const updatePayload: Partial<NuevoEjemplarRecord> = {
-      updatedAt: new Date(),
-    };
+    return this.db.transaction(async (tx) => {
+      const [ejemplarAnterior] = await tx
+        .select()
+        .from(ejemplares)
+        .where(eq(ejemplares.id, copyId))
+        .limit(1);
 
-    if (changes.estado !== undefined) {
-      updatePayload.estado = changes.estado;
-    }
-    if (changes.signaturaTopografica !== undefined) {
-      updatePayload.signaturaTopografica = changes.signaturaTopografica;
-    }
-    if (changes.pasillo !== undefined) {
-      updatePayload.pasillo = changes.pasillo;
-    }
-    if (changes.estante !== undefined) {
-      updatePayload.estante = changes.estante;
-    }
-    if (changes.nivelRepisa !== undefined) {
-      updatePayload.nivelRepisa = changes.nivelRepisa;
-    }
-    if (changes.observacionesCondicion !== undefined) {
-      updatePayload.observacionesCondicion = changes.observacionesCondicion;
-    }
+      if (!ejemplarAnterior) {
+        return undefined;
+      }
 
-    const [updatedCopy] = await this.db
-      .update(ejemplares)
-      .set(updatePayload)
-      .where(eq(ejemplares.id, copyId))
-      .returning();
+      const updatePayload: Partial<NuevoEjemplarRecord> = {
+        updatedAt: new Date(),
+      };
 
-    return updatedCopy;
+      if (changes.estado !== undefined) {
+        updatePayload.estado = changes.estado;
+      }
+      if (changes.signaturaTopografica !== undefined) {
+        updatePayload.signaturaTopografica = changes.signaturaTopografica;
+      }
+      if (changes.pasillo !== undefined) {
+        updatePayload.pasillo = changes.pasillo;
+      }
+      if (changes.estante !== undefined) {
+        updatePayload.estante = changes.estante;
+      }
+      if (changes.nivelRepisa !== undefined) {
+        updatePayload.nivelRepisa = changes.nivelRepisa;
+      }
+      if (changes.observacionesCondicion !== undefined) {
+        updatePayload.observacionesCondicion = changes.observacionesCondicion;
+      }
+
+      const [updatedCopy] = await tx
+        .update(ejemplares)
+        .set(updatePayload)
+        .where(eq(ejemplares.id, copyId))
+        .returning();
+
+      if (!updatedCopy) {
+        return undefined;
+      }
+
+      const esIncidenciaCritica =
+        updatedCopy.estado === 'BAJA' || updatedCopy.estado === 'EXTRAVIADO';
+      const accion =
+        updatedCopy.estado === 'BAJA'
+          ? 'BAJA_EJEMPLAR'
+          : updatedCopy.estado === 'EXTRAVIADO'
+            ? 'EXTRAVIO_EJEMPLAR'
+            : 'ACTUALIZAR_EJEMPLAR';
+
+      await tx.insert(logsSistema).values({
+        usuarioId: auditoria?.usuarioId ?? null,
+        rolEnMomento: auditoria?.rolEnMomento ?? null,
+        nivel: esIncidenciaCritica ? 'WARNING' : 'INFO',
+        modulo: 'INVENTARIO',
+        accion,
+        entidadAfectada: 'ejemplares',
+        entidadId: updatedCopy.id,
+        datosAnteriores: {
+          codigoInventario: ejemplarAnterior.codigoInventario,
+          estado: ejemplarAnterior.estado,
+          signaturaTopografica: ejemplarAnterior.signaturaTopografica,
+          pasillo: ejemplarAnterior.pasillo,
+          estante: ejemplarAnterior.estante,
+          nivelRepisa: ejemplarAnterior.nivelRepisa,
+          observacionesCondicion: ejemplarAnterior.observacionesCondicion,
+        },
+        datosNuevos: {
+          codigoInventario: updatedCopy.codigoInventario,
+          estado: updatedCopy.estado,
+          signaturaTopografica: updatedCopy.signaturaTopografica,
+          pasillo: updatedCopy.pasillo,
+          estante: updatedCopy.estante,
+          nivelRepisa: updatedCopy.nivelRepisa,
+          observacionesCondicion: updatedCopy.observacionesCondicion,
+        },
+        detallesAdicionales: `Ejemplar ${updatedCopy.codigoInventario} actualizado (${ejemplarAnterior.estado} -> ${updatedCopy.estado}).`,
+        direccionIp: auditoria?.direccionIp ?? null,
+        userAgent: auditoria?.userAgent ?? null,
+      });
+
+      return updatedCopy;
+    });
   }
 }
