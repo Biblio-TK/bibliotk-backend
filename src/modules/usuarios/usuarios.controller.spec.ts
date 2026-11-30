@@ -102,7 +102,10 @@ describe('UsuariosController', () => {
 
     const result = await controller.crearSolicitud(dto);
 
-    expect(service.crearSolicitud).toHaveBeenCalledWith(dto);
+    expect(service.crearSolicitud).toHaveBeenCalledWith(dto, {
+      direccionIp: null,
+      userAgent: null,
+    });
     expect(result).toEqual(mockUsuarioPublico);
   });
 
@@ -158,6 +161,10 @@ describe('UsuariosController', () => {
       mockUsuarioPublico.id,
       dto,
       mockActor,
+      {
+        direccionIp: null,
+        userAgent: null,
+      },
     );
     expect(result).toEqual(response);
   });
@@ -448,6 +455,8 @@ describe('UsuariosController', () => {
       await request(server)
         .patch(`/usuarios/${lectorPropietario.id}/dictaminar`)
         .set('Authorization', `Bearer ${crearToken(usuarioAdmin)}`)
+        .set('x-forwarded-for', '192.168.1.99')
+        .set('user-agent', 'BiblioTK-Web/1.0')
         .send({
           nuevoEstado: 'ACTIVO',
         })
@@ -458,6 +467,8 @@ describe('UsuariosController', () => {
           usuarioId: lectorPropietario.id,
           aprobadoPorId: usuarioAdmin.id,
           rolAprobador: 'ADMIN',
+          direccionIp: '192.168.1.99',
+          userAgent: 'BiblioTK-Web/1.0',
         }),
       );
     });

@@ -209,6 +209,10 @@ describe('PrestamosService', () => {
           identificadorEjemplar: 'BTK-2026-CC0001',
         },
         bibliotecarioActor,
+        {
+          direccionIp: '172.16.0.10',
+          userAgent: 'BiblioTK-Kiosk/1.0',
+        },
       );
 
       expect(result.estado).toBe('ACTIVO');
@@ -219,6 +223,8 @@ describe('PrestamosService', () => {
           usuarioId: mockLector.id,
           ejemplarId: mockEjemplar.id,
           bibliotecarioSalidaId: bibliotecarioActor.id,
+          direccionIp: '172.16.0.10',
+          userAgent: 'BiblioTK-Kiosk/1.0',
         }),
       );
     });
@@ -311,7 +317,7 @@ describe('PrestamosService', () => {
     });
 
     it('debe generar multa automática por retraso (RF-14) cuando se devuelve después de fechaLimite', async () => {
-      const haceTresDias = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000);
+      const haceTresDias = new Date(Date.now() - 2.5 * 24 * 60 * 60 * 1000);
       const prestamoVencido = buildMockPrestamoRecord({
         estado: 'VENCIDO',
         fechaLimite: haceTresDias,

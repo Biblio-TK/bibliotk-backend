@@ -30,6 +30,7 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
 import type { ContextoAuditoriaRequest } from '../auditoria/interfaces/auditoria.interface';
+import { extraerContextoAuditoria } from '../auditoria/utils/contexto-auditoria.util';
 import {
   ActualizarConfiguracionDto,
   ClaveConfiguracionParamDto,
@@ -360,26 +361,6 @@ export class MultasController {
     actor?: AuthenticatedUser,
     req?: Request,
   ): ContextoAuditoriaRequest {
-    const forwardedHeader = req?.headers['x-forwarded-for'];
-    let direccionIp: string | null = null;
-
-    if (typeof forwardedHeader === 'string' && forwardedHeader.length > 0) {
-      direccionIp = forwardedHeader.split(',')[0]?.trim().slice(0, 45) ?? null;
-    } else if (typeof req?.ip === 'string' && req.ip.length > 0) {
-      direccionIp = req.ip.slice(0, 45);
-    }
-
-    const uaHeader = req?.headers['user-agent'];
-    const userAgent =
-      typeof uaHeader === 'string' && uaHeader.trim().length > 0
-        ? uaHeader.trim()
-        : null;
-
-    return {
-      usuarioId: actor?.id ?? null,
-      rolEnMomento: actor?.rol ?? null,
-      direccionIp,
-      userAgent,
-    };
+    return extraerContextoAuditoria(req, actor);
   }
 }

@@ -15,6 +15,7 @@ import type {
   UsuarioRecord,
 } from '../../database/schema/usuarios.schema';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
+import type { MetadatosForensesRequest } from '../auditoria/utils/contexto-auditoria.util';
 import { CirculacionService } from '../circulacion/circulacion.service';
 import type { MiCredencialDigitalResponseDto } from '../circulacion/dto/expediente-lector-credencial-response.dto';
 import type { ActualizarAlumnoDto } from './dto/actualizar-alumno.dto';
@@ -45,6 +46,7 @@ export class UsuariosService {
 
   async crearSolicitud(
     dto: CrearSolicitudUsuarioDto,
+    meta?: MetadatosForensesRequest,
   ): Promise<UsuarioPublicoDto> {
     const normalizedEmail = dto.email.trim().toLowerCase();
     const normalizedMatricula = dto.matriculaOIdentificador
@@ -70,18 +72,21 @@ export class UsuariosService {
     const passwordHash = await bcrypt.hash(dto.password, BCRYPT_SALT_ROUNDS);
 
     try {
-      const createdUser = await this.usuariosRepository.createSolicitud({
-        matriculaOIdentificador: normalizedMatricula,
-        nombre: dto.nombre.trim(),
-        apellidos: dto.apellidos.trim(),
-        email: normalizedEmail,
-        passwordHash,
-        telefono: dto.telefono?.trim() ?? null,
-        fotografiaUrl: dto.fotografiaUrl?.trim() ?? null,
-        carreraOArea: dto.carreraOArea?.trim() ?? null,
-        rol: 'LECTOR',
-        estado: 'PENDIENTE',
-      });
+      const createdUser = await this.usuariosRepository.createSolicitud(
+        {
+          matriculaOIdentificador: normalizedMatricula,
+          nombre: dto.nombre.trim(),
+          apellidos: dto.apellidos.trim(),
+          email: normalizedEmail,
+          passwordHash,
+          telefono: dto.telefono?.trim() ?? null,
+          fotografiaUrl: dto.fotografiaUrl?.trim() ?? null,
+          carreraOArea: dto.carreraOArea?.trim() ?? null,
+          rol: 'LECTOR',
+          estado: 'PENDIENTE',
+        },
+        meta,
+      );
 
       return this.toUsuarioPublico(createdUser);
     } catch (error: unknown) {
@@ -159,6 +164,7 @@ export class UsuariosService {
   async crearAlumno(
     dto: CrearAlumnoAdminDto,
     actor: AuthenticatedUser,
+    meta?: MetadatosForensesRequest,
   ): Promise<ExpedienteCredencialQrDto> {
     const normalizedEmail = dto.email.trim().toLowerCase();
     const normalizedMatricula = dto.matriculaOIdentificador
@@ -207,6 +213,8 @@ export class UsuariosService {
         qrTokenHash,
         actorId: actor.id,
         actorRol: actor.rol,
+        direccionIp: meta?.direccionIp ?? null,
+        userAgent: meta?.userAgent ?? null,
       });
 
       if (!resultado.credencialQr) {
@@ -236,6 +244,7 @@ export class UsuariosService {
     usuarioId: string,
     dto: ActualizarAlumnoDto,
     actor: AuthenticatedUser,
+    meta?: MetadatosForensesRequest,
   ): Promise<UsuarioPublicoDto> {
     const usuario = await this.usuariosRepository.findById(usuarioId);
     if (!usuario) {
@@ -340,6 +349,8 @@ export class UsuariosService {
           fechaExpiracionCredencial,
           actorId: actor.id,
           actorRol: actor.rol,
+          direccionIp: meta?.direccionIp ?? null,
+          userAgent: meta?.userAgent ?? null,
         });
 
       return this.toUsuarioPublico(usuarioActualizado);
@@ -359,6 +370,7 @@ export class UsuariosService {
   async regenerarCredencial(
     usuarioId: string,
     actor: AuthenticatedUser,
+    meta?: MetadatosForensesRequest,
   ): Promise<ExpedienteCredencialQrDto> {
     const usuario = await this.usuariosRepository.findById(usuarioId);
     if (!usuario) {
@@ -386,6 +398,8 @@ export class UsuariosService {
         qrTokenHash,
         actorId: actor.id,
         actorRol: actor.rol,
+        direccionIp: meta?.direccionIp ?? null,
+        userAgent: meta?.userAgent ?? null,
       });
 
     return {
@@ -397,6 +411,7 @@ export class UsuariosService {
   async darDeBaja(
     usuarioId: string,
     actor: AuthenticatedUser,
+    meta?: MetadatosForensesRequest,
   ): Promise<UsuarioPublicoDto> {
     const usuario = await this.usuariosRepository.findById(usuarioId);
     if (!usuario) {
@@ -420,6 +435,8 @@ export class UsuariosService {
         usuarioId: usuario.id,
         actorId: actor.id,
         actorRol: actor.rol,
+        direccionIp: meta?.direccionIp ?? null,
+        userAgent: meta?.userAgent ?? null,
       });
 
     return this.toUsuarioPublico(usuarioActualizado);
@@ -429,6 +446,7 @@ export class UsuariosService {
     usuarioId: string,
     dto: DictaminarUsuarioDto,
     actor: AuthenticatedUser,
+    meta?: MetadatosForensesRequest,
   ): Promise<DictamenUsuarioResponseDto> {
     if (actor.rol !== 'ADMIN' && actor.rol !== 'BIBLIOTECARIO') {
       throw new ForbiddenException(
@@ -484,6 +502,8 @@ export class UsuariosService {
         dto.nuevoEstado === 'ACTIVO' ? null : motivoNormalizado,
       fechaExpiracionCredencial,
       qrTokenHash,
+      direccionIp: meta?.direccionIp ?? null,
+      userAgent: meta?.userAgent ?? null,
     });
 
     return {

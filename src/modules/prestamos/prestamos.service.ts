@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
 import type { EstadoEjemplar } from '../../database/schema/books.schema';
+import type { MetadatosForensesRequest } from '../auditoria/utils/contexto-auditoria.util';
 import type { CrearPrestamoDto } from './dto/crear-prestamo.dto';
 import type { FiltroPrestamosDto } from './dto/filtro-prestamos.dto';
 import type {
@@ -35,6 +36,7 @@ export class PrestamosService {
   async registrarPrestamo(
     dto: CrearPrestamoDto,
     actor: AuthenticatedUser,
+    meta?: MetadatosForensesRequest,
   ): Promise<PrestamoDetalladoDto> {
     await this.prestamosRepository.marcarPrestamosVencidos();
 
@@ -163,6 +165,8 @@ export class PrestamosService {
         creadoOffline,
         idTransaccionLocal: dto.idTransaccionLocal ?? null,
         fechaSincronizacion: creadoOffline ? now : null,
+        direccionIp: meta?.direccionIp ?? null,
+        userAgent: meta?.userAgent ?? null,
       });
 
     return this.mapToPrestamoDetalladoDto(
@@ -184,6 +188,7 @@ export class PrestamosService {
     prestamoId: string,
     dto: RegistrarDevolucionDto,
     actor: AuthenticatedUser,
+    meta?: MetadatosForensesRequest,
   ): Promise<ResultadoDevolucionDto> {
     const row = await this.prestamosRepository.findDetailedById(prestamoId);
 
@@ -267,6 +272,8 @@ export class PrestamosService {
         notasDevolucion: dto.notasDevolucion ?? null,
         estadoEjemplarDestino,
         multasACrear,
+        direccionIp: meta?.direccionIp ?? null,
+        userAgent: meta?.userAgent ?? null,
       });
 
     const prestamoDto = this.mapToPrestamoDetalladoDto(
@@ -308,6 +315,7 @@ export class PrestamosService {
   async renovarPrestamo(
     prestamoId: string,
     actor: AuthenticatedUser,
+    meta?: MetadatosForensesRequest,
   ): Promise<PrestamoDetalladoDto> {
     const row = await this.prestamosRepository.findDetailedById(prestamoId);
 
@@ -372,6 +380,8 @@ export class PrestamosService {
         actorRol: actor.rol,
         nuevaFechaLimite,
         nuevasRenovacionesUsadas,
+        direccionIp: meta?.direccionIp ?? null,
+        userAgent: meta?.userAgent ?? null,
       });
 
     return this.mapToPrestamoDetalladoDto(

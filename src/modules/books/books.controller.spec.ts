@@ -93,9 +93,18 @@ describe('BooksController', () => {
     );
 
     expect(result).toEqual(mockCopy);
-    expect(booksService.updateCopyStatus).toHaveBeenCalledWith(mockCopy.id, {
-      estado: 'EN_REPARACION',
-    });
+    expect(booksService.updateCopyStatus).toHaveBeenCalledWith(
+      mockCopy.id,
+      {
+        estado: 'EN_REPARACION',
+      },
+      {
+        usuarioId: null,
+        rolEnMomento: null,
+        direccionIp: null,
+        userAgent: null,
+      },
+    );
   });
 
   describe('Seguridad JWT y RBAC (HTTP)', () => {
@@ -349,8 +358,19 @@ describe('BooksController', () => {
         await request(server)
           .post('/libros/inventario')
           .set('Authorization', `Bearer ${token}`)
+          .set('x-forwarded-for', '192.168.10.50')
+          .set('user-agent', 'BiblioTK-TestAgent/1.0')
           .send(validInventoryPayload)
           .expect(201);
+        expect(httpBooksService.createInventoryBatch).toHaveBeenLastCalledWith(
+          expect.objectContaining({ isbn: validInventoryPayload.isbn }),
+          expect.objectContaining({
+            usuarioId: userId,
+            rolEnMomento: usuariosPorId[userId].rol,
+            direccionIp: '192.168.10.50',
+            userAgent: 'BiblioTK-TestAgent/1.0',
+          }),
+        );
         await request(server)
           .get('/libros/inventario')
           .set('Authorization', `Bearer ${token}`)
@@ -358,8 +378,20 @@ describe('BooksController', () => {
         await request(server)
           .patch(`/libros/ejemplares/${copyId}/estado`)
           .set('Authorization', `Bearer ${token}`)
+          .set('x-forwarded-for', '192.168.10.51')
+          .set('user-agent', 'BiblioTK-TestAgent/2.0')
           .send({ estado: 'BAJA' })
           .expect(200);
+        expect(httpBooksService.updateCopyStatus).toHaveBeenLastCalledWith(
+          copyId,
+          expect.objectContaining({ estado: 'BAJA' }),
+          expect.objectContaining({
+            usuarioId: userId,
+            rolEnMomento: usuariosPorId[userId].rol,
+            direccionIp: '192.168.10.51',
+            userAgent: 'BiblioTK-TestAgent/2.0',
+          }),
+        );
       }
     });
   });

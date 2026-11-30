@@ -79,6 +79,8 @@ export interface CrearPrestamoTxInput {
   creadoOffline: boolean;
   idTransaccionLocal: string | null;
   fechaSincronizacion: Date | null;
+  direccionIp?: string | null;
+  userAgent?: string | null;
 }
 
 export interface MultaCrearInput {
@@ -98,6 +100,8 @@ export interface DevolverPrestamoTxInput {
   notasDevolucion: string | null;
   estadoEjemplarDestino: EstadoEjemplar;
   multasACrear: MultaCrearInput[];
+  direccionIp?: string | null;
+  userAgent?: string | null;
 }
 
 export interface RenovarPrestamoTxInput {
@@ -106,6 +110,8 @@ export interface RenovarPrestamoTxInput {
   actorRol: RolUsuario;
   nuevaFechaLimite: Date;
   nuevasRenovacionesUsadas: number;
+  direccionIp?: string | null;
+  userAgent?: string | null;
 }
 
 export interface PrestamoDetalladoRow {
@@ -387,6 +393,8 @@ export class PrestamosRepository {
             estado: prestamoCreado.estado,
             estadoEjemplar: 'PRESTADO',
           },
+          direccionIp: input.direccionIp ?? null,
+          userAgent: input.userAgent ?? null,
           detallesAdicionales:
             'Salida de material registrada y disponibilidad del ejemplar actualizada a PRESTADO.',
         });
@@ -527,6 +535,8 @@ export class PrestamosRepository {
           estadoEjemplarDestino: input.estadoEjemplarDestino,
           multasGeneradasIds: multasProcesadas.map((m) => m.id),
         },
+        direccionIp: input.direccionIp ?? null,
+        userAgent: input.userAgent ?? null,
         detallesAdicionales: `Devolución manual registrada en mostrador. Daños físicos: ${input.devueltoConDanos ? 'SÍ' : 'NO'}. Multas generadas o actualizadas: ${multasProcesadas.length}.`,
       });
 
@@ -577,6 +587,8 @@ export class PrestamosRepository {
           fechaLimite: prestamoActualizado.fechaLimite,
           renovacionesUsadas: prestamoActualizado.renovacionesUsadas,
         },
+        direccionIp: input.direccionIp ?? null,
+        userAgent: input.userAgent ?? null,
         detallesAdicionales: `Préstamo renovado exitosamente (${prestamoActualizado.renovacionesUsadas} renovación(es) utilizada(s)).`,
       });
 

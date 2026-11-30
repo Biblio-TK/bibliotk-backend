@@ -192,7 +192,12 @@ describe('BooksService', () => {
         reusedExistingBook: false,
       });
 
-      const result = await service.createInventoryBatch(dto);
+      const result = await service.createInventoryBatch(dto, {
+        usuarioId: '11111111-1111-4111-8111-111111111111',
+        rolEnMomento: 'BIBLIOTECARIO',
+        direccionIp: '10.0.0.15',
+        userAgent: 'JestClient/1.0',
+      });
 
       expect(result.reusedExistingBook).toBe(false);
       expect(
@@ -202,6 +207,12 @@ describe('BooksService', () => {
       const txCallArg =
         booksRepository.createBookAndCopiesTransaction.mock.calls[0]?.[0];
       expect(txCallArg?.book.portadaUrl).toBe(DEFAULT_BOOK_COVER_PLACEHOLDER);
+      expect(txCallArg?.auditoria).toEqual({
+        usuarioId: '11111111-1111-4111-8111-111111111111',
+        rolEnMomento: 'BIBLIOTECARIO',
+        direccionIp: '10.0.0.15',
+        userAgent: 'JestClient/1.0',
+      });
       expect(txCallArg?.copiesBatch.codigosInventario).toHaveLength(3);
       for (const code of txCallArg?.copiesBatch.codigosInventario ?? []) {
         expect(code).toMatch(/^BTK-2026-[A-Z0-9]{6}$/);

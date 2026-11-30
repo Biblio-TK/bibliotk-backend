@@ -9,6 +9,7 @@ import {
   Patch,
   Post,
   Query,
+  Req,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -23,11 +24,13 @@ import {
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import type { Request } from 'express';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
+import { extraerMetadatosForenses } from '../auditoria/utils/contexto-auditoria.util';
 import { MiCredencialDigitalResponseDto } from '../circulacion/dto/expediente-lector-credencial-response.dto';
 import { ActualizarAlumnoDto } from './dto/actualizar-alumno.dto';
 import { CrearAlumnoAdminDto } from './dto/crear-alumno-admin.dto';
@@ -79,8 +82,12 @@ export class UsuariosController {
   })
   async crearSolicitud(
     @Body() dto: CrearSolicitudUsuarioDto,
+    @Req() req?: Request,
   ): Promise<UsuarioPublicoDto> {
-    return this.usuariosService.crearSolicitud(dto);
+    return this.usuariosService.crearSolicitud(
+      dto,
+      extraerMetadatosForenses(req),
+    );
   }
 
   /**
@@ -171,8 +178,13 @@ export class UsuariosController {
   async crearAlumno(
     @Body() dto: CrearAlumnoAdminDto,
     @CurrentUser() actor: AuthenticatedUser,
+    @Req() req?: Request,
   ): Promise<ExpedienteCredencialQrDto> {
-    return this.usuariosService.crearAlumno(dto, actor);
+    return this.usuariosService.crearAlumno(
+      dto,
+      actor,
+      extraerMetadatosForenses(req),
+    );
   }
 
   /**
@@ -209,8 +221,14 @@ export class UsuariosController {
     @Param() params: UsuarioIdParamDto,
     @Body() dto: DictaminarUsuarioDto,
     @CurrentUser() actor: AuthenticatedUser,
+    @Req() req?: Request,
   ): Promise<DictamenUsuarioResponseDto> {
-    return this.usuariosService.dictaminarUsuario(params.id, dto, actor);
+    return this.usuariosService.dictaminarUsuario(
+      params.id,
+      dto,
+      actor,
+      extraerMetadatosForenses(req),
+    );
   }
 
   /**
@@ -244,8 +262,14 @@ export class UsuariosController {
     @Param() params: UsuarioIdParamDto,
     @Body() dto: ActualizarAlumnoDto,
     @CurrentUser() actor: AuthenticatedUser,
+    @Req() req?: Request,
   ): Promise<UsuarioPublicoDto> {
-    return this.usuariosService.actualizarAlumno(params.id, dto, actor);
+    return this.usuariosService.actualizarAlumno(
+      params.id,
+      dto,
+      actor,
+      extraerMetadatosForenses(req),
+    );
   }
 
   /**
@@ -275,8 +299,13 @@ export class UsuariosController {
   async regenerarCredencialQr(
     @Param() params: UsuarioIdParamDto,
     @CurrentUser() actor: AuthenticatedUser,
+    @Req() req?: Request,
   ): Promise<ExpedienteCredencialQrDto> {
-    return this.usuariosService.regenerarCredencial(params.id, actor);
+    return this.usuariosService.regenerarCredencial(
+      params.id,
+      actor,
+      extraerMetadatosForenses(req),
+    );
   }
 
   /**
@@ -306,8 +335,13 @@ export class UsuariosController {
   async darDeBajaAlumno(
     @Param() params: UsuarioIdParamDto,
     @CurrentUser() actor: AuthenticatedUser,
+    @Req() req?: Request,
   ): Promise<UsuarioPublicoDto> {
-    return this.usuariosService.darDeBaja(params.id, actor);
+    return this.usuariosService.darDeBaja(
+      params.id,
+      actor,
+      extraerMetadatosForenses(req),
+    );
   }
 
   /**
