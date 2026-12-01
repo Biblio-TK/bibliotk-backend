@@ -14,7 +14,9 @@ import {
   type FormatoMaterial,
 } from '../../../database/schema/books.schema';
 import {
+  ETIQUETAS_DISPONIBILIDAD,
   ORDENES_CATALOGO_PUBLICO,
+  type EtiquetaDisponibilidad,
   type OrdenCatalogoPublico,
 } from '../interfaces/catalogo-publico.interface';
 
@@ -86,6 +88,19 @@ export class FiltroCatalogoPublicoDto {
   })
   @IsBoolean()
   soloDisponibles?: boolean;
+
+  /**
+   * Filtra por la etiqueta de disponibilidad que muestra cada tarjeta
+   * ('DISPONIBLE_AHORA', 'PRESTAMO_EN_SALA' o 'NO_DISPONIBLE'). Usa la misma regla
+   * que `disponibilidad.etiquetaDisponibilidad`: un libro digital siempre está disponible.
+   * @example 'PRESTAMO_EN_SALA'
+   */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim().toUpperCase() : value,
+  )
+  @IsIn(ETIQUETAS_DISPONIBILIDAD)
+  disponibilidad?: EtiquetaDisponibilidad;
 
   /**
    * Criterio de ordenamiento de los resultados ('RELEVANCIA', 'TITULO_ASC', 'ANIO_DESC', 'MAS_RECIENTES').
