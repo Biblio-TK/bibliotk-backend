@@ -2,12 +2,14 @@ import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  index,
   integer,
   jsonb,
   pgEnum,
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
   varchar,
 } from 'drizzle-orm/pg-core';
@@ -36,45 +38,65 @@ export const estadoPrestamoEnum = pgEnum('estado_prestamo', [
 
 export type EstadoPrestamo = (typeof estadoPrestamoEnum.enumValues)[number];
 
-export const prestamos = pgTable('prestamos', {
-  id: uuid('id').defaultRandom().primaryKey(),
-  usuarioId: uuid('usuario_id')
-    .notNull()
-    .references(() => usuarios.id, { onDelete: 'restrict' }),
-  ejemplarId: uuid('ejemplar_id')
-    .notNull()
-    .references(() => ejemplares.id, { onDelete: 'restrict' }),
-  bibliotecarioSalidaId: uuid('bibliotecario_salida_id').references(
-    () => usuarios.id,
-    { onDelete: 'set null' },
-  ),
-  bibliotecarioRecepcionId: uuid('bibliotecario_recepcion_id').references(
-    () => usuarios.id,
-    { onDelete: 'set null' },
-  ),
-  fechaPrestamo: timestamp('fecha_prestamo', { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  fechaLimite: timestamp('fecha_limite', { withTimezone: true }).notNull(),
-  fechaDevolucionReal: timestamp('fecha_devolucion_real', {
-    withTimezone: true,
-  }),
-  renovacionesUsadas: integer('renovaciones_usadas').notNull().default(0),
-  estado: estadoPrestamoEnum('estado').notNull().default('ACTIVO'),
-  devueltoConDanos: boolean('devuelto_con_danos').notNull().default(false),
-  notasDevolucion: text('notas_devolucion'),
-  creadoOffline: boolean('creado_offline').notNull().default(false),
-  idTransaccionLocal: uuid('id_transaccion_local').unique(),
-  fechaSincronizacion: timestamp('fecha_sincronizacion', {
-    withTimezone: true,
-  }),
-  createdAt: timestamp('created_at', { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-});
+export const prestamos = pgTable(
+  'prestamos',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    usuarioId: uuid('usuario_id')
+      .notNull()
+      .references(() => usuarios.id, { onDelete: 'restrict' }),
+    ejemplarId: uuid('ejemplar_id')
+      .notNull()
+      .references(() => ejemplares.id, { onDelete: 'restrict' }),
+    bibliotecarioSalidaId: uuid('bibliotecario_salida_id').references(
+      () => usuarios.id,
+      { onDelete: 'set null' },
+    ),
+    bibliotecarioRecepcionId: uuid('bibliotecario_recepcion_id').references(
+      () => usuarios.id,
+      { onDelete: 'set null' },
+    ),
+    fechaPrestamo: timestamp('fecha_prestamo', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    fechaLimite: timestamp('fecha_limite', { withTimezone: true }).notNull(),
+    fechaDevolucionReal: timestamp('fecha_devolucion_real', {
+      withTimezone: true,
+    }),
+    renovacionesUsadas: integer('renovaciones_usadas').notNull().default(0),
+    estado: estadoPrestamoEnum('estado').notNull().default('ACTIVO'),
+    devueltoConDanos: boolean('devuelto_con_danos').notNull().default(false),
+    notasDevolucion: text('notas_devolucion'),
+    creadoOffline: boolean('creado_offline').notNull().default(false),
+    idTransaccionLocal: uuid('id_transaccion_local').unique(),
+    fechaSincronizacion: timestamp('fecha_sincronizacion', {
+      withTimezone: true,
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex('idx_unico_ejemplar_prestado')
+      .on(table.ejemplarId)
+      .where(sql`${table.estado} IN ('ACTIVO', 'VENCIDO')`),
+    index('idx_prestamos_usuario_estado').on(table.usuarioId, table.estado),
+    index('idx_prestamos_fecha_limite')
+      .on(table.fechaLimite)
+      .where(sql`${table.estado} = 'ACTIVO'`),
+    check(
+      'chk_prestamos_renovaciones_usadas',
+      sql`${table.renovacionesUsadas} >= 0`,
+    ),
+    check(
+      'chk_fechas_prestamo',
+      sql`${table.fechaLimite} >= ${table.fechaPrestamo}`,
+    ),
+  ],
+);
 
 export const prestamosRelations = relations(prestamos, ({ one, many }) => ({
   usuario: one(usuarios, {

@@ -889,8 +889,9 @@
     },
     "/circulacion/mis-prestamos": {
       "get": {
-        "description": "Devuelve los ejemplares en poder del lector autenticado con su fecha límite, días restantes y nivel de urgencia.",
-        "operationId": "obtenerMisPrestamos",
+        "deprecated": true,
+        "description": "Endpoint legado mantenido por compatibilidad. Devuelve los ejemplares en poder del lector autenticado con su fecha límite, días restantes y nivel de urgencia. Utilice preferentemente GET /prestamos/mis-prestamos.",
+        "operationId": "obtenerCirculacionMisPrestamos",
         "parameters": [],
         "responses": {
           "200": {
@@ -918,7 +919,7 @@
             "bearer": []
           }
         ],
-        "summary": "Obtener mis préstamos activos",
+        "summary": "Obtener mis préstamos activos (legado)",
         "tags": [
           "Circulación"
         ]
@@ -2758,7 +2759,6 @@
               "enum": [
                 "MONTO_MULTA_DIARIA",
                 "DIAS_PRESTAMO_DEFAULT",
-                "LIMITE_LIBROS_DEFAULT",
                 "MAX_LIBROS_DEFAULT",
                 "MAX_RENOVACIONES"
               ]
