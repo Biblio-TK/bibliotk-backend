@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
-import { eq, sql } from 'drizzle-orm';
+import { eq, or, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -35,10 +35,18 @@ interface SeedUserDefinition {
   apellidos: string;
   email: string;
   plainPassword: string;
+  telefono: string;
   rol: RolUsuario;
   estado: EstadoCuenta;
   carreraOArea: string;
+  limiteLibros: number;
+  diasPrestamo: number;
   qrTokenHash: string;
+}
+
+interface SeedCategoryDefinition {
+  nombre: string;
+  descripcion: string;
 }
 
 interface SeedConfigDefinition {
@@ -69,39 +77,68 @@ interface SeedBookDefinition {
   copies: SeedCopyDefinition[];
 }
 
-const SEED_USERS: SeedUserDefinition[] = [
+const SEED_CATEGORIES: SeedCategoryDefinition[] = [
   {
-    matriculaOIdentificador: 'ADM-2026-001',
-    nombre: 'Roberto',
-    apellidos: 'Salazar Garza',
-    email: 'admin@bibliotk.utt.edu.mx',
-    plainPassword: 'AdminBiblio2026!',
-    rol: 'ADMIN',
-    estado: 'ACTIVO',
-    carreraOArea: 'Dirección de Sistema Bibliotecario',
-    qrTokenHash: 'BTK-QR-ADM-2026-001',
+    nombre: 'Tecnología',
+    descripcion:
+      'Ingeniería de software, redes, algoritmos, arquitectura y sistemas',
   },
   {
-    matriculaOIdentificador: 'BIB-2026-001',
-    nombre: 'Laura',
-    apellidos: 'Méndez Ríos',
-    email: 'biblio@bibliotk.utt.edu.mx',
-    plainPassword: 'Biblio2026!',
+    nombre: 'Ciencias',
+    descripcion: 'Matemáticas, física, química y ciencias exactas',
+  },
+  {
+    nombre: 'Humanidades',
+    descripcion: 'Filosofía, historia, literatura, ética y ciencias sociales',
+  },
+  {
+    nombre: 'Artes',
+    descripcion: 'Diseño, arquitectura artística, música y artes visuales',
+  },
+];
+
+const SEED_USERS: SeedUserDefinition[] = [
+  {
+    matriculaOIdentificador: 'ADM-0001',
+    nombre: 'Administrador',
+    apellidos: 'General del Sistema',
+    email: 'admin@bibliotk.utt.edu.mx',
+    plainPassword: 'AdminBiblio2026!',
+    telefono: '8711000001',
+    rol: 'ADMIN',
+    estado: 'ACTIVO',
+    carreraOArea: 'Dirección de Tecnologías de la Información',
+    limiteLibros: 10,
+    diasPrestamo: 30,
+    qrTokenHash: 'QR-BIBLIOTK-ADM-0001',
+  },
+  {
+    matriculaOIdentificador: 'BIB-0001',
+    nombre: 'Laura Elena',
+    apellidos: 'Mendoza Garza',
+    email: 'bibliotecario@bibliotk.utt.edu.mx',
+    plainPassword: 'BiblioStaff2026!',
+    telefono: '8711000002',
     rol: 'BIBLIOTECARIO',
     estado: 'ACTIVO',
-    carreraOArea: 'Atención en Mostrador y Circulación',
-    qrTokenHash: 'BTK-QR-BIB-2026-001',
+    carreraOArea: 'Coordinación de Servicios Bibliotecarios',
+    limiteLibros: 5,
+    diasPrestamo: 14,
+    qrTokenHash: 'QR-BIBLIOTK-BIB-0001',
   },
   {
     matriculaOIdentificador: '20260001',
     nombre: 'Carlos Eduardo',
     apellidos: 'Ramírez Treviño',
     email: 'lector@bibliotk.utt.edu.mx',
-    plainPassword: 'Lector2026!',
+    plainPassword: 'LectorBiblio2026!',
+    telefono: '8711000003',
     rol: 'LECTOR',
     estado: 'ACTIVO',
     carreraOArea: 'Ingeniería en Desarrollo y Gestión de Software',
-    qrTokenHash: 'BTK-QR-LEC-2026-001',
+    limiteLibros: 3,
+    diasPrestamo: 14,
+    qrTokenHash: 'QR-BIBLIOTK-20260001',
   },
 ];
 
@@ -111,35 +148,27 @@ const SEED_CONFIGURACION: SeedConfigDefinition[] = [
     valor: '15.00',
     tipoDato: 'NUMBER',
     descripcion:
-      'Tarifa económica en MXN cobrada por cada día natural de retraso en la devolución de un préstamo.',
+      'Cargo en MXN generado automáticamente por cada día de retraso',
   },
   {
     clave: 'DIAS_PRESTAMO_DEFAULT',
     valor: '14',
     tipoDato: 'NUMBER',
     descripcion:
-      'Cantidad de días naturales otorgados por defecto en un préstamo de material bibliográfico.',
-  },
-  {
-    clave: 'LIMITE_LIBROS_DEFAULT',
-    valor: '3',
-    tipoDato: 'NUMBER',
-    descripcion:
-      'Límite máximo por defecto de ejemplares simultáneos en préstamo para un lector activo.',
+      'Plazo estándar de préstamo en días (Acorde a credencial en Wireframe)',
   },
   {
     clave: 'MAX_LIBROS_DEFAULT',
     valor: '3',
     tipoDato: 'NUMBER',
-    descripcion:
-      'Cupo máximo global de libros permitidos en préstamo simultáneo por lector.',
+    descripcion: 'Límite de ejemplares prestados simultáneamente por lector',
   },
   {
     clave: 'MAX_RENOVACIONES',
     valor: '2',
     tipoDato: 'NUMBER',
     descripcion:
-      'Número máximo de renovaciones consecutivas permitidas para un mismo préstamo.',
+      'Cantidad máxima de veces que un alumno puede renovar un préstamo en línea',
   },
 ];
 
@@ -358,6 +387,17 @@ async function runDatabaseSeeder(): Promise<void> {
   const db = drizzle(pool, { schema });
 
   try {
+    logger.log('0. Sembrando categorías base del catálogo...');
+    for (const cat of SEED_CATEGORIES) {
+      await db
+        .insert(categorias)
+        .values({
+          nombre: cat.nombre,
+          descripcion: cat.descripcion,
+        })
+        .onConflictDoNothing({ target: categorias.nombre });
+    }
+
     logger.log(
       '1. Sembrando usuarios de prueba (ADMIN, BIBLIOTECARIO, LECTOR)...',
     );
@@ -369,7 +409,12 @@ async function runDatabaseSeeder(): Promise<void> {
       const [existingUser] = await db
         .select()
         .from(usuarios)
-        .where(eq(usuarios.email, u.email))
+        .where(
+          or(
+            eq(usuarios.matriculaOIdentificador, u.matriculaOIdentificador),
+            eq(usuarios.email, u.email),
+          ),
+        )
         .limit(1);
 
       let userId: string;
@@ -383,9 +428,12 @@ async function runDatabaseSeeder(): Promise<void> {
             apellidos: u.apellidos,
             email: u.email,
             passwordHash,
+            telefono: u.telefono,
             rol: u.rol,
             estado: u.estado,
             carreraOArea: u.carreraOArea,
+            limiteLibros: u.limiteLibros,
+            diasPrestamo: u.diasPrestamo,
             fechaAprobacion: new Date(),
           })
           .returning();
@@ -394,9 +442,17 @@ async function runDatabaseSeeder(): Promise<void> {
         const [updatedUser] = await db
           .update(usuarios)
           .set({
+            matriculaOIdentificador: u.matriculaOIdentificador,
+            nombre: u.nombre,
+            apellidos: u.apellidos,
+            email: u.email,
             passwordHash,
+            telefono: u.telefono,
             rol: u.rol,
             estado: 'ACTIVO',
+            carreraOArea: u.carreraOArea,
+            limiteLibros: u.limiteLibros,
+            diasPrestamo: u.diasPrestamo,
             updatedAt: new Date(),
           })
           .where(eq(usuarios.id, existingUser.id))
@@ -413,10 +469,10 @@ async function runDatabaseSeeder(): Promise<void> {
           qrTokenHash: u.qrTokenHash,
           estaActiva: true,
         })
-        .onConflictDoNothing();
+        .onConflictDoNothing({ target: credencialesQr.usuarioId });
 
       logger.log(
-        `Usuario [${u.rol}] listo -> email: ${u.email} | password: ${u.plainPassword} | UUID: ${userId}`,
+        `Usuario [${u.rol}] listo -> matricula: ${u.matriculaOIdentificador} | email: ${u.email} | password: ${u.plainPassword} | QR: ${u.qrTokenHash} | UUID: ${userId}`,
       );
     }
 
@@ -616,7 +672,7 @@ async function runDatabaseSeeder(): Promise<void> {
     }
 
     logger.log(
-      `Seeder finalizado exitosamente: ${booksInsertedOrFound} libros, ${copiesInserted} copias nuevas, 3 usuarios y 5 parámetros de configuración listos.`,
+      `Seeder finalizado exitosamente: ${booksInsertedOrFound} libros, ${copiesInserted} copias nuevas, ${SEED_USERS.length} usuarios y ${SEED_CONFIGURACION.length} parámetros de configuración listos.`,
     );
   } finally {
     await pool.end();

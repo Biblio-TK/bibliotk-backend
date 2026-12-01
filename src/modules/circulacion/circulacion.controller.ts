@@ -35,10 +35,11 @@ export class CirculacionController {
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @ApiOperation({
-    operationId: 'obtenerMisPrestamos',
-    summary: 'Obtener mis préstamos activos',
+    operationId: 'obtenerCirculacionMisPrestamos',
+    deprecated: true,
+    summary: 'Obtener mis préstamos activos (legado)',
     description:
-      'Devuelve los ejemplares en poder del lector autenticado con su fecha límite, días restantes y nivel de urgencia.',
+      'Endpoint legado mantenido por compatibilidad. Devuelve los ejemplares en poder del lector autenticado con su fecha límite, días restantes y nivel de urgencia. Utilice preferentemente GET /prestamos/mis-prestamos.',
   })
   @ApiOkResponse({
     description: 'Préstamos activos del lector.',

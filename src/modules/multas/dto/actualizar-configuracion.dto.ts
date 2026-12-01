@@ -5,7 +5,6 @@ import type { TipoDatoConfiguracion } from '../../../database/schema/multas-audi
 export const CLAVES_CONFIGURACION_PERMITIDAS = [
   'MONTO_MULTA_DIARIA',
   'DIAS_PRESTAMO_DEFAULT',
-  'LIMITE_LIBROS_DEFAULT',
   'MAX_LIBROS_DEFAULT',
   'MAX_RENOVACIONES',
 ] as const;
