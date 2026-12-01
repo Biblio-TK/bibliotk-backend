@@ -33,9 +33,49 @@ import type {
   CategoriaCatalogoInterface,
   CategoriaResumenLibroInterface,
   EstadoEjemplarOperativoPublico,
+  EtiquetaDisponibilidad,
 } from '../interfaces/catalogo-publico.interface';
 
 const ESTADOS_EXCLUIDOS_CATALOGO = ['BAJA', 'EXTRAVIADO'] as const;
+
+/** `EXISTS` sobre los ejemplares del libro de la fila actual con el estado indicado. */
+function existeEjemplarEnEstado(estado: 'DISPONIBLE' | 'SOLO_SALA'): SQL {
+  return sql`EXISTS (SELECT 1 FROM ${ejemplares} WHERE ${ejemplares.libroId} = ${libros.id} AND ${ejemplares.estado} = ${estado})`;
+}
+
+function noExisteEjemplarEnEstado(estado: 'DISPONIBLE' | 'SOLO_SALA'): SQL {
+  return sql`NOT ${existeEjemplarEnEstado(estado)}`;
+}
+
+/**
+ * Condición SQL equivalente a la etiqueta que calcula `CatalogoService`:
+ * - DISPONIBLE_AHORA: digital, o físico con algún ejemplar DISPONIBLE.
+ * - PRESTAMO_EN_SALA: físico sin ejemplares DISPONIBLE y con alguno SOLO_SALA.
+ * - NO_DISPONIBLE: físico sin ejemplares DISPONIBLE ni SOLO_SALA.
+ */
+export function condicionPorEtiquetaDisponibilidad(
+  etiqueta: EtiquetaDisponibilidad,
+): SQL {
+  switch (etiqueta) {
+    case 'DISPONIBLE_AHORA':
+      return or(
+        eq(libros.formato, 'DIGITAL'),
+        existeEjemplarEnEstado('DISPONIBLE'),
+      ) as SQL;
+    case 'PRESTAMO_EN_SALA':
+      return and(
+        eq(libros.formato, 'FISICO'),
+        noExisteEjemplarEnEstado('DISPONIBLE'),
+        existeEjemplarEnEstado('SOLO_SALA'),
+      ) as SQL;
+    case 'NO_DISPONIBLE':
+      return and(
+        eq(libros.formato, 'FISICO'),
+        noExisteEjemplarEnEstado('DISPONIBLE'),
+        noExisteEjemplarEnEstado('SOLO_SALA'),
+      ) as SQL;
+  }
+}
 
 export interface LibroPublicoBaseRow {
   id: string;
@@ -134,10 +174,13 @@ export class CatalogoRepository {
     }
 
     if (filtro.soloDisponibles === true) {
-      const condicionDisponible = this.construirCondicionDisponibilidad();
-      if (condicionDisponible) {
-        conditions.push(condicionDisponible);
-      }
+      conditions.push(condicionPorEtiquetaDisponibilidad('DISPONIBLE_AHORA'));
+    }
+
+    if (filtro.disponibilidad) {
+      conditions.push(
+        condicionPorEtiquetaDisponibilidad(filtro.disponibilidad),
+      );
     }
 
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
@@ -667,21 +710,8 @@ export class CatalogoRepository {
     }));
   }
 
-  private construirCondicionDisponibilidad(): SQL | undefined {
-    return or(
-      eq(libros.formato, 'DIGITAL'),
-      exists(
-        this.db
-          .select({ id: ejemplares.id })
-          .from(ejemplares)
-          .where(
-            and(
-              eq(ejemplares.libroId, libros.id),
-              eq(ejemplares.estado, 'DISPONIBLE'),
-            ),
-          ),
-      ),
-    );
+  private construirCondicionDisponibilidad(): SQL {
+    return condicionPorEtiquetaDisponibilidad('DISPONIBLE_AHORA');
   }
 
   private construirOrdenamientoCatalogo(

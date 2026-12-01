@@ -132,5 +132,26 @@ describe('CatalogoController', () => {
       await request(server).get('/catalogo/libros').expect(200);
       await request(server).get('/catalogo/categorias').expect(200);
     });
+
+    it('debe aceptar el filtro disponibilidad (sin importar mayúsculas) y pasarlo al servicio', async () => {
+      const server = app.getHttpServer();
+
+      await request(server)
+        .get('/catalogo/libros?disponibilidad=prestamo_en_sala')
+        .expect(200);
+
+      const servicio = app.get<{ buscarLibros: jest.Mock }>(CatalogoService);
+      expect(servicio.buscarLibros).toHaveBeenLastCalledWith(
+        expect.objectContaining({ disponibilidad: 'PRESTAMO_EN_SALA' }),
+      );
+    });
+
+    it('debe rechazar con 400 un valor de disponibilidad desconocido', async () => {
+      const server = app.getHttpServer();
+
+      await request(server)
+        .get('/catalogo/libros?disponibilidad=CUALQUIERA')
+        .expect(400);
+    });
   });
 });

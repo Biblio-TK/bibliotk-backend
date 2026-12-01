@@ -653,6 +653,21 @@
             }
           },
           {
+            "name": "disponibilidad",
+            "required": false,
+            "in": "query",
+            "description": "Filtra por la etiqueta de disponibilidad que muestra cada tarjeta\n('DISPONIBLE_AHORA', 'PRESTAMO_EN_SALA' o 'NO_DISPONIBLE'). Usa la misma regla\nque `disponibilidad.etiquetaDisponibilidad`: un libro digital siempre está disponible.",
+            "schema": {
+              "example": "PRESTAMO_EN_SALA",
+              "type": "string",
+              "enum": [
+                "DISPONIBLE_AHORA",
+                "PRESTAMO_EN_SALA",
+                "NO_DISPONIBLE"
+              ]
+            }
+          },
+          {
             "name": "orden",
             "required": false,
             "in": "query",

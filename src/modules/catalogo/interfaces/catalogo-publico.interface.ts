@@ -3,8 +3,13 @@ import type {
   FormatoMaterial,
 } from '../../../database/schema/books.schema';
 
-export type EtiquetaDisponibilidad =
-  'DISPONIBLE_AHORA' | 'PRESTAMO_EN_SALA' | 'NO_DISPONIBLE';
+export const ETIQUETAS_DISPONIBILIDAD = [
+  'DISPONIBLE_AHORA',
+  'PRESTAMO_EN_SALA',
+  'NO_DISPONIBLE',
+] as const;
+
+export type EtiquetaDisponibilidad = (typeof ETIQUETAS_DISPONIBILIDAD)[number];
 
 export const ORDENES_CATALOGO_PUBLICO = [
   'RELEVANCIA',
