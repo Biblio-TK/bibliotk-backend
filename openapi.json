@@ -207,6 +207,9 @@
           },
           "403": {
             "description": "La cuenta del usuario no se encuentra activa (PENDIENTE, RECHAZADO, SUSPENDIDO o INACTIVO)."
+          },
+          "429": {
+            "description": "Demasiados intentos de inicio de sesión. Intente nuevamente en un minuto."
           }
         },
         "summary": "Iniciar sesión y obtener token JWT",
@@ -1083,6 +1086,9 @@
           },
           "409": {
             "description": "La matrícula o el correo electrónico ya están registrados."
+          },
+          "429": {
+            "description": "Demasiadas solicitudes de registro desde esta dirección. Intente nuevamente en un minuto."
           }
         },
         "summary": "Registrar solicitud de inscripción",
@@ -1132,6 +1138,9 @@
           },
           "413": {
             "description": "La fotografía excede el tamaño máximo de 2 MB."
+          },
+          "429": {
+            "description": "Demasiadas subidas de fotografía desde esta dirección. Intente nuevamente en un minuto."
           }
         },
         "summary": "Subir fotografía para solicitud de inscripción",

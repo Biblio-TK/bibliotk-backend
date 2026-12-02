@@ -28,8 +28,10 @@ import {
   ApiOperation,
   ApiPayloadTooLargeResponse,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
@@ -81,6 +83,7 @@ export class UsuariosController {
    * Registra una solicitud de inscripción para un nuevo lector.
    */
   @Post('solicitud')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     operationId: 'crearSolicitudUsuario',
@@ -98,6 +101,10 @@ export class UsuariosController {
   @ApiConflictResponse({
     description: 'La matrícula o el correo electrónico ya están registrados.',
   })
+  @ApiTooManyRequestsResponse({
+    description:
+      'Demasiadas solicitudes de registro desde esta dirección. Intente nuevamente en un minuto.',
+  })
   async crearSolicitud(
     @Body() dto: CrearSolicitudUsuarioDto,
     @Req() req?: Request,
@@ -112,6 +119,7 @@ export class UsuariosController {
    * Sube la fotografía oficial del solicitante previo al registro de su solicitud de inscripción.
    */
   @Post('solicitud/foto')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseInterceptors(
     FileInterceptor(
       'foto',
@@ -151,6 +159,10 @@ export class UsuariosController {
   })
   @ApiPayloadTooLargeResponse({
     description: 'La fotografía excede el tamaño máximo de 2 MB.',
+  })
+  @ApiTooManyRequestsResponse({
+    description:
+      'Demasiadas subidas de fotografía desde esta dirección. Intente nuevamente en un minuto.',
   })
   async subirFotografiaSolicitud(
     @UploadedFile() foto: Express.Multer.File | undefined,

@@ -14,8 +14,10 @@ import {
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { AuthService } from './auth.service';
 import { CurrentUser } from './decorators/current-user.decorator';
@@ -34,6 +36,7 @@ export class AuthController {
    * Autentica a un usuario mediante su correo electrónico o matrícula/identificador y contraseña.
    */
   @Post('login')
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     operationId: 'login',
@@ -49,6 +52,10 @@ export class AuthController {
   @ApiForbiddenResponse({
     description:
       'La cuenta del usuario no se encuentra activa (PENDIENTE, RECHAZADO, SUSPENDIDO o INACTIVO).',
+  })
+  @ApiTooManyRequestsResponse({
+    description:
+      'Demasiados intentos de inicio de sesión. Intente nuevamente en un minuto.',
   })
   async login(
     @Body() loginDto: LoginDto,
