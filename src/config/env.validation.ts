@@ -18,6 +18,26 @@ export const envSchema = z.object({
     .url()
     .default('https://openlibrary.org/api/books'),
   EXTERNAL_API_TIMEOUT_MS: z.coerce.number().int().positive().default(4000),
+  S3_ENDPOINT: z.string().url().default('http://localhost:9000'),
+  S3_REGION: z.string().min(1).default('us-east-1'),
+  S3_BUCKET: z.string().min(1).default('bibliotk-uploads'),
+  S3_ACCESS_KEY: z.string().min(1).default('bibliotk'),
+  S3_SECRET_KEY: z.string().min(1).default('bibliotk123456'),
+  S3_FORCE_PATH_STYLE: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
+  UPLOADS_PUBLIC_PREFIX: z.string().min(1).default('/uploads'),
+  UPLOAD_MAX_FILE_SIZE_BYTES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(2 * 1024 * 1024),
+  UPLOAD_MAX_DOCUMENT_SIZE_BYTES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(10 * 1024 * 1024),
 });
 
 export type Env = z.infer<typeof envSchema>;

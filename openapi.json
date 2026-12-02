@@ -50,6 +50,133 @@
         ]
       }
     },
+    "/uploads/{folder}/{filename}": {
+      "get": {
+        "description": "Recupera y transmite un archivo público almacenado en el object storage (MinIO/S3) bajo /uploads/:folder/:filename.",
+        "operationId": "obtenerArchivoSubido",
+        "parameters": [
+          {
+            "name": "folder",
+            "required": true,
+            "in": "path",
+            "description": "Carpeta lógica del objeto almacenado ('usuarios', 'portadas' o 'documentos').",
+            "schema": {
+              "example": "usuarios",
+              "type": "string",
+              "enum": [
+                "usuarios",
+                "portadas",
+                "documentos"
+              ]
+            }
+          },
+          {
+            "name": "filename",
+            "required": true,
+            "in": "path",
+            "description": "Nombre seguro del archivo con extensión (sin rutas ni secuencias '..').",
+            "schema": {
+              "maxLength": 255,
+              "pattern": "^[a-zA-Z0-9._-]+$",
+              "example": "8e6a6a5e-6a8e-4c92-a3e1-4c2f9f7b1a10.webp",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Flujo binario del archivo solicitado."
+          },
+          "400": {
+            "description": "Ruta o nombre de archivo no válido."
+          },
+          "404": {
+            "description": "Archivo no encontrado."
+          }
+        },
+        "summary": "Obtener archivo almacenado",
+        "tags": [
+          "Almacenamiento"
+        ]
+      }
+    },
+    "/storage/upload": {
+      "post": {
+        "description": "Permite al personal autorizado almacenar imágenes (usuarios, portadas) o documentos digitales (PDF, EPUB) en MinIO/S3.",
+        "operationId": "subirArchivoStorage",
+        "parameters": [
+          {
+            "name": "carpeta",
+            "required": true,
+            "in": "query",
+            "description": "Carpeta lógica destino dentro del bucket ('usuarios', 'portadas' o 'documentos').",
+            "schema": {
+              "default": "documentos",
+              "example": "documentos",
+              "type": "string",
+              "enum": [
+                "usuarios",
+                "portadas",
+                "documentos"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Archivo a subir: JPEG/PNG/WebP (máx. 2 MB) para usuarios/portadas o PDF/EPUB (máx. 10 MB) para documentos."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Archivo validado y almacenado exitosamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadArchivoResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Archivo faltante, tipo MIME inválido o contenido corrupto."
+          },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "403": {
+            "description": "Sin permisos para subir archivos al almacenamiento."
+          },
+          "413": {
+            "description": "El archivo excede el tamaño máximo permitido."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Subir imagen o documento digital",
+        "tags": [
+          "Almacenamiento"
+        ]
+      }
+    },
     "/auth/login": {
       "post": {
         "operationId": "login",
@@ -964,6 +1091,55 @@
         ]
       }
     },
+    "/usuarios/solicitud/foto": {
+      "post": {
+        "description": "Valida tipo MIME/firma binaria y tamaño máximo (2 MB), almacena la fotografía en MinIO y devuelve la URL relativa para enviarla en POST /usuarios/solicitud.",
+        "operationId": "subirFotografiaSolicitud",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "foto"
+                ],
+                "properties": {
+                  "foto": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Fotografía oficial (JPEG, PNG o WebP, máximo 2 MB)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Fotografía validada y almacenada exitosamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadArchivoResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Archivo faltante, formato no permitido o imagen corrupta."
+          },
+          "413": {
+            "description": "La fotografía excede el tamaño máximo de 2 MB."
+          }
+        },
+        "summary": "Subir fotografía para solicitud de inscripción",
+        "tags": [
+          "Usuarios"
+        ]
+      }
+    },
     "/usuarios/kpis": {
       "get": {
         "description": "Devuelve el total de alumnos, solventes, mora pendiente y credenciales QR emitidas para las tarjetas del padrón.",
@@ -1466,6 +1642,81 @@
           }
         ],
         "summary": "Dictaminar estado de usuario",
+        "tags": [
+          "Usuarios"
+        ]
+      }
+    },
+    "/usuarios/{id}/foto": {
+      "patch": {
+        "description": "Sube una nueva fotografía oficial a MinIO, actualiza fotografiaUrl en PostgreSQL y elimina la fotografía anterior si pertenecía al almacenamiento local.",
+        "operationId": "actualizarFotografiaUsuario",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Identificador único UUID v4 del usuario en `public.usuarios`.",
+            "schema": {
+              "format": "uuid",
+              "example": "550e8400-e29b-41d4-a716-446655440000",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "foto"
+                ],
+                "properties": {
+                  "foto": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Fotografía oficial (JPEG, PNG o WebP, máximo 2 MB)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Fotografía del usuario actualizada correctamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsuarioPublicoDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Archivo faltante, formato no permitido o imagen corrupta."
+          },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "403": {
+            "description": "Sin permisos para actualizar fotografías de usuarios."
+          },
+          "404": {
+            "description": "Usuario no encontrado."
+          },
+          "413": {
+            "description": "La fotografía excede el tamaño máximo de 2 MB."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Actualizar fotografía de usuario",
         "tags": [
           "Usuarios"
         ]
@@ -3079,6 +3330,37 @@
           "status",
           "database",
           "timestamp"
+        ]
+      },
+      "UploadArchivoResponseDto": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "URL pública relativa para visualizar o descargar el archivo almacenado.",
+            "example": "/uploads/usuarios/8e6a6a5e-6a8e-4c92-a3e1-4c2f9f7b1a10.webp"
+          },
+          "key": {
+            "type": "string",
+            "description": "Clave única del objeto dentro del bucket S3/MinIO.",
+            "example": "usuarios/8e6a6a5e-6a8e-4c92-a3e1-4c2f9f7b1a10.webp"
+          },
+          "mimeType": {
+            "type": "string",
+            "description": "Tipo MIME validado del archivo almacenado.",
+            "example": "image/webp"
+          },
+          "size": {
+            "type": "number",
+            "description": "Tamaño del archivo en bytes.",
+            "example": 142850
+          }
+        },
+        "required": [
+          "url",
+          "key",
+          "mimeType",
+          "size"
         ]
       },
       "LoginDto": {
@@ -5265,6 +5547,11 @@
             "description": "Carrera, programa educativo o área académica/administrativa de adscripción (opcional).",
             "example": "Ingeniería en Sistemas Computacionales",
             "maxLength": 120
+          },
+          "aceptaTerminos": {
+            "type": "boolean",
+            "description": "Conformidad explícita del solicitante autorizando la integración de su fotografía en la credencial digital y controles de acceso (Sección 16.5).",
+            "example": true
           }
         },
         "required": [
@@ -5272,7 +5559,8 @@
           "nombre",
           "apellidos",
           "email",
-          "password"
+          "password",
+          "aceptaTerminos"
         ]
       },
       "UsuarioPublicoDto": {
@@ -5372,6 +5660,17 @@
             "nullable": true,
             "description": "Motivo registrado en caso de rechazo o suspensión de la cuenta."
           },
+          "aceptoTerminos": {
+            "type": "boolean",
+            "description": "Indica si el usuario otorgó su consentimiento legal para protección de datos y uso de fotografía (Sección 16.5).",
+            "example": true
+          },
+          "fechaConsentimientoDatos": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Fecha y hora en que el usuario otorgó su consentimiento legal de protección de datos."
+          },
           "ultimoAcceso": {
             "format": "date-time",
             "type": "string",
@@ -5405,6 +5704,8 @@
           "aprobadoPorId",
           "fechaAprobacion",
           "motivoRechazoOSuspension",
+          "aceptoTerminos",
+          "fechaConsentimientoDatos",
           "ultimoAcceso",
           "createdAt",
           "updatedAt"
@@ -5606,6 +5907,17 @@
             "nullable": true,
             "description": "Motivo registrado en caso de rechazo o suspensión de la cuenta."
           },
+          "aceptoTerminos": {
+            "type": "boolean",
+            "description": "Indica si el usuario otorgó su consentimiento legal para protección de datos y uso de fotografía (Sección 16.5).",
+            "example": true
+          },
+          "fechaConsentimientoDatos": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Fecha y hora en que el usuario otorgó su consentimiento legal de protección de datos."
+          },
           "ultimoAcceso": {
             "format": "date-time",
             "type": "string",
@@ -5659,6 +5971,8 @@
           "aprobadoPorId",
           "fechaAprobacion",
           "motivoRechazoOSuspension",
+          "aceptoTerminos",
+          "fechaConsentimientoDatos",
           "ultimoAcceso",
           "createdAt",
           "updatedAt",

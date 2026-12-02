@@ -435,6 +435,8 @@ async function runDatabaseSeeder(): Promise<void> {
             limiteLibros: u.limiteLibros,
             diasPrestamo: u.diasPrestamo,
             fechaAprobacion: new Date(),
+            aceptoTerminos: true,
+            fechaConsentimientoDatos: new Date(),
           })
           .returning();
         userId = createdUser.id;

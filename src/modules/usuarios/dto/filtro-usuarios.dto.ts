@@ -207,6 +207,17 @@ export class UsuarioPublicoDto implements UsuarioPublicoRecord {
   motivoRechazoOSuspension!: string | null;
 
   /**
+   * Indica si el usuario otorgó su consentimiento legal para protección de datos y uso de fotografía (Sección 16.5).
+   * @example true
+   */
+  aceptoTerminos!: boolean;
+
+  /**
+   * Fecha y hora en que el usuario otorgó su consentimiento legal de protección de datos.
+   */
+  fechaConsentimientoDatos!: Date | null;
+
+  /**
    * Fecha y hora del último inicio de sesión exitoso.
    */
   ultimoAcceso!: Date | null;

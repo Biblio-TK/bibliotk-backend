@@ -18,6 +18,8 @@ import type {
 } from '../../database/schema/usuarios.schema';
 import { UsersRepository } from '../../users/users.repository';
 import { CirculacionService } from '../circulacion/circulacion.service';
+import { MAX_USER_PHOTO_SIZE_BYTES } from '../storage/storage.constants';
+import { StorageService } from '../storage/storage.service';
 import type { CrearSolicitudUsuarioDto } from './dto/crear-solicitud-usuario.dto';
 import type { DictaminarUsuarioDto } from './dto/dictaminar-usuario.dto';
 import type {
@@ -40,6 +42,8 @@ describe('UsuariosController', () => {
     Pick<
       UsuariosService,
       | 'crearSolicitud'
+      | 'subirFotografiaSolicitud'
+      | 'actualizarFotografiaUsuario'
       | 'listarUsuarios'
       | 'dictaminarUsuario'
       | 'obtenerCredencialDigital'
@@ -63,6 +67,8 @@ describe('UsuariosController', () => {
     aprobadoPorId: null,
     fechaAprobacion: null,
     motivoRechazoOSuspension: null,
+    aceptoTerminos: true,
+    fechaConsentimientoDatos: new Date('2026-11-01T10:00:00.000Z'),
     ultimoAcceso: null,
     createdAt: new Date('2026-11-01T10:00:00.000Z'),
     updatedAt: new Date('2026-11-01T10:00:00.000Z'),
@@ -71,6 +77,8 @@ describe('UsuariosController', () => {
   beforeEach(async () => {
     service = {
       crearSolicitud: jest.fn(),
+      subirFotografiaSolicitud: jest.fn(),
+      actualizarFotografiaUsuario: jest.fn(),
       listarUsuarios: jest.fn(),
       dictaminarUsuario: jest.fn(),
       obtenerCredencialDigital: jest.fn(),
@@ -97,6 +105,7 @@ describe('UsuariosController', () => {
       apellidos: 'González Rojas',
       email: 'mfernanda.gonzalez@universidad.edu.mx',
       password: 'Password#2026',
+      aceptaTerminos: true,
     };
     service.crearSolicitud.mockResolvedValue(mockUsuarioPublico);
 
@@ -370,6 +379,33 @@ describe('UsuariosController', () => {
                   credencialQr: credencialActiva,
                 });
               }),
+              createSolicitud: jest.fn().mockImplementation((payload) =>
+                Promise.resolve({
+                  ...lectorPropietario,
+                  ...payload,
+                  estado: 'PENDIENTE',
+                }),
+              ),
+              actualizarFotografiaEnTransaccion: jest
+                .fn()
+                .mockImplementation((input: { fotografiaUrl: string }) =>
+                  Promise.resolve({
+                    ...lectorPropietario,
+                    fotografiaUrl: input.fotografiaUrl,
+                  }),
+                ),
+            },
+          },
+          {
+            provide: StorageService,
+            useValue: {
+              uploadFile: jest.fn().mockResolvedValue({
+                key: 'usuarios/mock-uuid.png',
+                url: '/uploads/usuarios/mock-uuid.png',
+                mimeType: 'image/png',
+                size: 16,
+              }),
+              deleteFileByUrl: jest.fn().mockResolvedValue(undefined),
             },
           },
           {
@@ -560,6 +596,110 @@ describe('UsuariosController', () => {
         .delete(`/usuarios/personal/${usuarioBibliotecario.id}`)
         .set('Authorization', `Bearer ${tokenAdmin}`)
         .expect(200);
+    });
+
+    it('POST /usuarios/solicitud debe exigir aceptaTerminos: true (400 si falta o es false, 201 si es true)', async () => {
+      const server = app.getHttpServer();
+      const baseBody = {
+        matriculaOIdentificador: '202699111',
+        nombre: 'Sofía',
+        apellidos: 'López',
+        email: 'sofia.lopez@universidad.edu.mx',
+        password: 'Password#2026',
+      };
+
+      await request(server)
+        .post('/usuarios/solicitud')
+        .send(baseBody)
+        .expect(400);
+
+      await request(server)
+        .post('/usuarios/solicitud')
+        .send({ ...baseBody, aceptaTerminos: false })
+        .expect(400);
+
+      const createdRes = await request(server)
+        .post('/usuarios/solicitud')
+        .send({ ...baseBody, aceptaTerminos: true })
+        .expect(201);
+
+      const createdBody = createdRes.body as {
+        aceptoTerminos?: boolean;
+        fechaConsentimientoDatos?: string | null;
+      };
+      expect(createdBody.aceptoTerminos).toBe(true);
+      expect(createdBody.fechaConsentimientoDatos).toBeTruthy();
+    });
+
+    it('POST /usuarios/solicitud/foto debe aceptar PNG válido (201), rechazar MIME inválido (400) y rechazar > 2 MB (413)', async () => {
+      const server = app.getHttpServer();
+      const pngBytes = Buffer.from([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00,
+      ]);
+
+      const okRes = await request(server)
+        .post('/usuarios/solicitud/foto')
+        .attach('foto', pngBytes, {
+          filename: 'foto.png',
+          contentType: 'image/png',
+        })
+        .expect(201);
+
+      const uploadBody = okRes.body as { url?: string };
+      expect(uploadBody.url).toBe('/uploads/usuarios/mock-uuid.png');
+
+      await request(server)
+        .post('/usuarios/solicitud/foto')
+        .attach('foto', Buffer.from('texto plano'), {
+          filename: 'script.txt',
+          contentType: 'text/plain',
+        })
+        .expect(400);
+
+      const oversized = Buffer.alloc(MAX_USER_PHOTO_SIZE_BYTES + 10, 0x01);
+      await request(server)
+        .post('/usuarios/solicitud/foto')
+        .attach('foto', oversized, {
+          filename: 'grande.png',
+          contentType: 'image/png',
+        })
+        .expect(413);
+    });
+
+    it('PATCH /usuarios/:id/foto debe exigir rol BIBLIOTECARIO o ADMIN (401/403/200)', async () => {
+      const server = app.getHttpServer();
+      const pngBytes = Buffer.from([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      ]);
+
+      await request(server)
+        .patch(`/usuarios/${lectorPropietario.id}/foto`)
+        .attach('foto', pngBytes, {
+          filename: 'foto.png',
+          contentType: 'image/png',
+        })
+        .expect(401);
+
+      await request(server)
+        .patch(`/usuarios/${lectorPropietario.id}/foto`)
+        .set('Authorization', `Bearer ${crearToken(lectorPropietario)}`)
+        .attach('foto', pngBytes, {
+          filename: 'foto.png',
+          contentType: 'image/png',
+        })
+        .expect(403);
+
+      const okRes = await request(server)
+        .patch(`/usuarios/${lectorPropietario.id}/foto`)
+        .set('Authorization', `Bearer ${crearToken(usuarioBibliotecario)}`)
+        .attach('foto', pngBytes, {
+          filename: 'foto.png',
+          contentType: 'image/png',
+        })
+        .expect(200);
+
+      const updatedBody = okRes.body as { fotografiaUrl?: string | null };
+      expect(updatedBody.fotografiaUrl).toBe('/uploads/usuarios/mock-uuid.png');
     });
   });
 });

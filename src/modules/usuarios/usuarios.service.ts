@@ -8,16 +8,23 @@ import {
 } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'node:crypto';
-import type {
-  CredencialQrRecord,
-  NuevoUsuarioRecord,
-  UsuarioPublicoRecord,
-  UsuarioRecord,
+import {
+  DEFAULT_USER_AVATAR_PLACEHOLDER,
+  type CredencialQrRecord,
+  type NuevoUsuarioRecord,
+  type UsuarioPublicoRecord,
+  type UsuarioRecord,
 } from '../../database/schema/usuarios.schema';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
 import type { MetadatosForensesRequest } from '../auditoria/utils/contexto-auditoria.util';
 import { CirculacionService } from '../circulacion/circulacion.service';
 import type { MiCredencialDigitalResponseDto } from '../circulacion/dto/expediente-lector-credencial-response.dto';
+import type { UploadArchivoResponseDto } from '../storage/dto/upload-archivo.dto';
+import {
+  ALLOWED_IMAGE_MIME_TYPES,
+  MAX_USER_PHOTO_SIZE_BYTES,
+} from '../storage/storage.constants';
+import { StorageService } from '../storage/storage.service';
 import type { ActualizarAlumnoDto } from './dto/actualizar-alumno.dto';
 import type { CrearAlumnoAdminDto } from './dto/crear-alumno-admin.dto';
 import type { CrearSolicitudUsuarioDto } from './dto/crear-solicitud-usuario.dto';
@@ -48,12 +55,85 @@ export class UsuariosService {
   constructor(
     private readonly usuariosRepository: UsuariosRepository,
     private readonly circulacionService: CirculacionService,
+    private readonly storageService: StorageService,
   ) {}
+
+  async subirFotografiaSolicitud(
+    file: Express.Multer.File | undefined,
+  ): Promise<UploadArchivoResponseDto> {
+    if (!file) {
+      throw new BadRequestException(
+        'Debe adjuntar una fotografía válida (JPEG, PNG o WebP).',
+      );
+    }
+
+    return this.storageService.uploadFile({
+      file,
+      folder: 'usuarios',
+      allowedMimeTypes: ALLOWED_IMAGE_MIME_TYPES,
+      maxSizeBytes: MAX_USER_PHOTO_SIZE_BYTES,
+    });
+  }
+
+  async actualizarFotografiaUsuario(
+    usuarioId: string,
+    file: Express.Multer.File | undefined,
+    actor: AuthenticatedUser,
+    meta?: MetadatosForensesRequest,
+  ): Promise<UsuarioPublicoDto> {
+    if (!file) {
+      throw new BadRequestException(
+        'Debe adjuntar una fotografía válida (JPEG, PNG o WebP).',
+      );
+    }
+
+    const usuario = await this.usuariosRepository.findById(usuarioId);
+    if (!usuario) {
+      throw new NotFoundException(
+        `No se encontró el usuario con identificador ${usuarioId}.`,
+      );
+    }
+
+    const uploaded = await this.storageService.uploadFile({
+      file,
+      folder: 'usuarios',
+      allowedMimeTypes: ALLOWED_IMAGE_MIME_TYPES,
+      maxSizeBytes: MAX_USER_PHOTO_SIZE_BYTES,
+    });
+
+    let actualizado: UsuarioRecord;
+    try {
+      actualizado =
+        await this.usuariosRepository.actualizarFotografiaEnTransaccion({
+          usuarioId: usuario.id,
+          fotografiaUrl: uploaded.url,
+          actorId: actor.id,
+          actorRol: actor.rol,
+          direccionIp: meta?.direccionIp ?? null,
+          userAgent: meta?.userAgent ?? null,
+        });
+    } catch (error: unknown) {
+      await this.storageService.deleteFileByUrl(uploaded.url);
+      throw error;
+    }
+
+    if (usuario.fotografiaUrl && usuario.fotografiaUrl !== uploaded.url) {
+      await this.storageService.deleteFileByUrl(usuario.fotografiaUrl);
+    }
+
+    return this.toUsuarioPublico(actualizado);
+  }
 
   async crearSolicitud(
     dto: CrearSolicitudUsuarioDto,
     meta?: MetadatosForensesRequest,
   ): Promise<UsuarioPublicoDto> {
+    if (dto.aceptaTerminos !== true) {
+      throw new BadRequestException(
+        'Debe aceptar el aviso de privacidad y el consentimiento para el uso de su fotografía y datos personales.',
+      );
+    }
+
     const normalizedEmail = dto.email.trim().toLowerCase();
     const normalizedMatricula = dto.matriculaOIdentificador
       .trim()
@@ -88,6 +168,8 @@ export class UsuariosService {
           telefono: dto.telefono?.trim() ?? null,
           fotografiaUrl: dto.fotografiaUrl?.trim() ?? null,
           carreraOArea: dto.carreraOArea?.trim() ?? null,
+          aceptoTerminos: true,
+          fechaConsentimientoDatos: new Date(),
           rol: 'LECTOR',
           estado: 'PENDIENTE',
         },
@@ -558,7 +640,7 @@ export class UsuariosService {
         nombre: usuario.nombre,
         apellidos: usuario.apellidos,
         email: usuario.email,
-        fotografiaUrl: usuario.fotografiaUrl,
+        fotografiaUrl: this.resolverFotografiaPublica(usuario.fotografiaUrl),
         carreraOArea: usuario.carreraOArea,
         facultadOArea: usuario.carreraOArea ?? undefined,
         estado: usuario.estado,
@@ -967,10 +1049,21 @@ export class UsuariosService {
     return parsedDate;
   }
 
+  private resolverFotografiaPublica(fotografiaUrl: string | null): string {
+    if (fotografiaUrl && fotografiaUrl.trim().length > 0) {
+      return fotografiaUrl.trim();
+    }
+
+    return DEFAULT_USER_AVATAR_PLACEHOLDER;
+  }
+
   private toUsuarioPublico(user: UsuarioRecord): UsuarioPublicoRecord {
     const { passwordHash: _omittedPassword, ...publicUser } = user;
     void _omittedPassword;
-    return publicUser;
+    return {
+      ...publicUser,
+      fotografiaUrl: this.resolverFotografiaPublica(publicUser.fotografiaUrl),
+    };
   }
 
   private isUniqueConstraintError(error: unknown): boolean {

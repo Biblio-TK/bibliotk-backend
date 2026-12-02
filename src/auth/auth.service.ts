@@ -9,7 +9,11 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import type { Env } from '../config/env.validation';
 import { LogsRepository } from '../database/logs.repository';
-import type { EstadoCuenta, UsuarioRecord } from '../database/schema';
+import {
+  DEFAULT_USER_AVATAR_PLACEHOLDER,
+  type EstadoCuenta,
+  type UsuarioRecord,
+} from '../database/schema';
 import { UsersRepository } from '../users/users.repository';
 import { LoginResponseDto } from './dto/login-response.dto';
 import { LoginDto } from './dto/login.dto';
@@ -149,7 +153,10 @@ export class AuthService {
       apellidos: user.apellidos,
       email: user.email,
       telefono: user.telefono,
-      fotografiaUrl: user.fotografiaUrl,
+      fotografiaUrl:
+        user.fotografiaUrl && user.fotografiaUrl.trim().length > 0
+          ? user.fotografiaUrl
+          : DEFAULT_USER_AVATAR_PLACEHOLDER,
       carreraOArea: user.carreraOArea,
       rol: user.rol,
       estado: user.estado,

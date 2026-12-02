@@ -7,11 +7,17 @@ import {
 import { Test, type TestingModule } from '@nestjs/testing';
 import * as bcrypt from 'bcrypt';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
-import type {
-  CredencialQrRecord,
-  UsuarioRecord,
+import {
+  DEFAULT_USER_AVATAR_PLACEHOLDER,
+  type CredencialQrRecord,
+  type UsuarioRecord,
 } from '../../database/schema/usuarios.schema';
 import { CirculacionService } from '../circulacion/circulacion.service';
+import {
+  ALLOWED_IMAGE_MIME_TYPES,
+  MAX_USER_PHOTO_SIZE_BYTES,
+} from '../storage/storage.constants';
+import { StorageService } from '../storage/storage.service';
 import type { CrearSolicitudUsuarioDto } from './dto/crear-solicitud-usuario.dto';
 import type { DictaminarUsuarioDto } from './dto/dictaminar-usuario.dto';
 import { UsuariosRepository } from './repositories/usuarios.repository';
@@ -19,6 +25,9 @@ import { UsuariosService } from './usuarios.service';
 
 describe('UsuariosService', () => {
   let service: UsuariosService;
+  let storageService: jest.Mocked<
+    Pick<StorageService, 'uploadFile' | 'deleteFileByUrl'>
+  >;
   let repository: jest.Mocked<
     Pick<
       UsuariosRepository,
@@ -34,6 +43,7 @@ describe('UsuariosService', () => {
       | 'crearPersonalEnTransaccion'
       | 'actualizarPersonalEnTransaccion'
       | 'bajaPersonalEnTransaccion'
+      | 'actualizarFotografiaEnTransaccion'
     >
   >;
 
@@ -54,6 +64,8 @@ describe('UsuariosService', () => {
     aprobadoPorId: null,
     fechaAprobacion: null,
     motivoRechazoOSuspension: null,
+    aceptoTerminos: true,
+    fechaConsentimientoDatos: new Date('2026-11-01T10:00:00.000Z'),
     ultimoAcceso: null,
     createdAt: new Date('2026-11-01T10:00:00.000Z'),
     updatedAt: new Date('2026-11-01T10:00:00.000Z'),
@@ -82,6 +94,11 @@ describe('UsuariosService', () => {
   };
 
   beforeEach(async () => {
+    storageService = {
+      uploadFile: jest.fn(),
+      deleteFileByUrl: jest.fn().mockResolvedValue(undefined),
+    };
+
     repository = {
       findById: jest.fn(),
       findByEmail: jest.fn(),
@@ -95,6 +112,7 @@ describe('UsuariosService', () => {
       crearPersonalEnTransaccion: jest.fn(),
       actualizarPersonalEnTransaccion: jest.fn(),
       bajaPersonalEnTransaccion: jest.fn(),
+      actualizarFotografiaEnTransaccion: jest.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -103,6 +121,10 @@ describe('UsuariosService', () => {
         {
           provide: UsuariosRepository,
           useValue: repository,
+        },
+        {
+          provide: StorageService,
+          useValue: storageService,
         },
         {
           provide: CirculacionService,
@@ -131,9 +153,10 @@ describe('UsuariosService', () => {
       telefono: '+525512345678',
       fotografiaUrl: 'https://storage.bibliotk.edu.mx/perfiles/202614098.webp',
       carreraOArea: 'Ingeniería en Sistemas Computacionales',
+      aceptaTerminos: true,
     };
 
-    it('debe crear una solicitud en estado PENDIENTE con rol LECTOR y ocultar passwordHash', async () => {
+    it('debe crear una solicitud en estado PENDIENTE con rol LECTOR, registrar consentimiento y ocultar passwordHash', async () => {
       repository.findByEmail.mockResolvedValue(undefined);
       repository.findByMatricula.mockResolvedValue(undefined);
       repository.createSolicitud.mockResolvedValue(mockLectorPendiente);
@@ -153,6 +176,8 @@ describe('UsuariosService', () => {
       const metaInsertada = repository.createSolicitud.mock.calls[0][1];
       expect(payloadInsertado.rol).toBe('LECTOR');
       expect(payloadInsertado.estado).toBe('PENDIENTE');
+      expect(payloadInsertado.aceptoTerminos).toBe(true);
+      expect(payloadInsertado.fechaConsentimientoDatos).toBeInstanceOf(Date);
       expect(metaInsertada).toEqual({
         direccionIp: '203.0.113.10',
         userAgent: 'Mozilla/5.0',
@@ -162,6 +187,32 @@ describe('UsuariosService', () => {
       ).toBe(true);
       expect('passwordHash' in result).toBe(false);
       expect(result.estado).toBe('PENDIENTE');
+    });
+
+    it('debe lanzar BadRequestException si aceptaTerminos no es true', async () => {
+      await expect(
+        service.crearSolicitud({
+          ...solicitudDto,
+          aceptaTerminos: false,
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(repository.createSolicitud).not.toHaveBeenCalled();
+    });
+
+    it('debe devolver avatar placeholder por defecto cuando un registro legado carece de fotografía', async () => {
+      repository.findByEmail.mockResolvedValue(undefined);
+      repository.findByMatricula.mockResolvedValue(undefined);
+      repository.createSolicitud.mockResolvedValue({
+        ...mockLectorPendiente,
+        fotografiaUrl: null,
+      });
+
+      const result = await service.crearSolicitud({
+        ...solicitudDto,
+        fotografiaUrl: null,
+      });
+
+      expect(result.fotografiaUrl).toBe(DEFAULT_USER_AVATAR_PLACEHOLDER);
     });
 
     it('debe lanzar ConflictException si el email ya está registrado', async () => {
@@ -513,6 +564,99 @@ describe('UsuariosService', () => {
       await expect(
         service.darDeBajaPersonal(mockAdmin.id, actorAdmin),
       ).rejects.toThrow(ForbiddenException);
+    });
+  });
+
+  describe('fotografías de usuarios (MinIO / S3)', () => {
+    const actorAdmin: AuthenticatedUser = {
+      id: mockAdmin.id,
+      email: mockAdmin.email,
+      matriculaOIdentificador: mockAdmin.matriculaOIdentificador,
+      rol: 'ADMIN',
+    };
+
+    const mockFile = {
+      fieldname: 'foto',
+      originalname: 'carnet.webp',
+      mimetype: 'image/webp',
+      size: 1024,
+      buffer: Buffer.from('RIFF\x24\x00\x00\x00WEBPVP8 ', 'latin1'),
+    } as Express.Multer.File;
+
+    it('subirFotografiaSolicitud debe delegar a StorageService en la carpeta usuarios y rechazar si falta archivo', async () => {
+      await expect(service.subirFotografiaSolicitud(undefined)).rejects.toThrow(
+        BadRequestException,
+      );
+
+      storageService.uploadFile.mockResolvedValueOnce({
+        key: 'usuarios/abc.webp',
+        url: '/uploads/usuarios/abc.webp',
+        mimeType: 'image/webp',
+        size: 1024,
+      });
+
+      const uploaded = await service.subirFotografiaSolicitud(mockFile);
+
+      expect(storageService.uploadFile).toHaveBeenCalledWith({
+        file: mockFile,
+        folder: 'usuarios',
+        allowedMimeTypes: ALLOWED_IMAGE_MIME_TYPES,
+        maxSizeBytes: MAX_USER_PHOTO_SIZE_BYTES,
+      });
+      expect(uploaded.url).toBe('/uploads/usuarios/abc.webp');
+    });
+
+    it('actualizarFotografiaUsuario debe guardar la nueva URL, eliminar la anterior en /uploads/ y hacer rollback si falla BD', async () => {
+      const usuarioConFotoPrevia: UsuarioRecord = {
+        ...mockLectorPendiente,
+        fotografiaUrl: '/uploads/usuarios/anterior.webp',
+      };
+      repository.findById.mockResolvedValueOnce(usuarioConFotoPrevia);
+      storageService.uploadFile.mockResolvedValueOnce({
+        key: 'usuarios/nueva.webp',
+        url: '/uploads/usuarios/nueva.webp',
+        mimeType: 'image/webp',
+        size: 1024,
+      });
+      repository.actualizarFotografiaEnTransaccion.mockResolvedValueOnce({
+        ...usuarioConFotoPrevia,
+        fotografiaUrl: '/uploads/usuarios/nueva.webp',
+      });
+
+      const updated = await service.actualizarFotografiaUsuario(
+        usuarioConFotoPrevia.id,
+        mockFile,
+        actorAdmin,
+        { direccionIp: '10.0.0.5', userAgent: 'Jest' },
+      );
+
+      expect(updated.fotografiaUrl).toBe('/uploads/usuarios/nueva.webp');
+      expect(storageService.deleteFileByUrl).toHaveBeenCalledWith(
+        '/uploads/usuarios/anterior.webp',
+      );
+
+      repository.findById.mockResolvedValueOnce(usuarioConFotoPrevia);
+      storageService.uploadFile.mockResolvedValueOnce({
+        key: 'usuarios/fallida.webp',
+        url: '/uploads/usuarios/fallida.webp',
+        mimeType: 'image/webp',
+        size: 1024,
+      });
+      repository.actualizarFotografiaEnTransaccion.mockRejectedValueOnce(
+        new Error('DB failure'),
+      );
+
+      await expect(
+        service.actualizarFotografiaUsuario(
+          usuarioConFotoPrevia.id,
+          mockFile,
+          actorAdmin,
+        ),
+      ).rejects.toThrow('DB failure');
+
+      expect(storageService.deleteFileByUrl).toHaveBeenCalledWith(
+        '/uploads/usuarios/fallida.webp',
+      );
     });
   });
 });

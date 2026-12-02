@@ -74,6 +74,8 @@ describe('PrestamosService', () => {
     aprobadoPorId: bibliotecarioActor.id,
     fechaAprobacion: new Date('2026-10-01T12:00:00Z'),
     motivoRechazoOSuspension: null,
+    aceptoTerminos: true,
+    fechaConsentimientoDatos: new Date('2026-10-01T12:00:00Z'),
     ultimoAcceso: null,
     createdAt: new Date('2026-10-01T12:00:00Z'),
     updatedAt: new Date('2026-10-01T12:00:00Z'),
