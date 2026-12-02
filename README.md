@@ -53,6 +53,9 @@ $ npm run test
 # e2e tests
 $ npm run test:e2e
 
+# Guía de ejecución y redacción de pruebas E2E
+# Ver: docs/GUIA_PRUEBAS_E2E.md
+
 # test coverage
 $ npm run test:cov
 ```
