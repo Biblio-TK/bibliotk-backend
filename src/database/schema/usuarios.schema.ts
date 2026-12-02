@@ -12,6 +12,9 @@ import {
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 
+export const DEFAULT_USER_AVATAR_PLACEHOLDER =
+  '/assets/images/avatar-placeholder.webp';
+
 export const rolUsuarioEnum = pgEnum('rol_usuario', [
   'ADMIN',
   'BIBLIOTECARIO',
@@ -55,6 +58,10 @@ export const usuarios = pgTable(
     ),
     fechaAprobacion: timestamp('fecha_aprobacion', { withTimezone: true }),
     motivoRechazoOSuspension: text('motivo_rechazo_o_suspension'),
+    aceptoTerminos: boolean('acepto_terminos').notNull().default(false),
+    fechaConsentimientoDatos: timestamp('fecha_consentimiento_datos', {
+      withTimezone: true,
+    }),
     ultimoAcceso: timestamp('ultimo_acceso', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true })
       .notNull()

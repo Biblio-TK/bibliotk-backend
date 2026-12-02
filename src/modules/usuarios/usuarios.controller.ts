@@ -10,17 +10,23 @@ import {
   Post,
   Query,
   Req,
+  UploadedFile,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
+  ApiBody,
   ApiConflictResponse,
+  ApiConsumes,
   ApiCreatedResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
+  ApiPayloadTooLargeResponse,
   ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
@@ -32,6 +38,12 @@ import { RolesGuard } from '../../auth/guards/roles.guard';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
 import { extraerMetadatosForenses } from '../auditoria/utils/contexto-auditoria.util';
 import { MiCredencialDigitalResponseDto } from '../circulacion/dto/expediente-lector-credencial-response.dto';
+import { UploadArchivoResponseDto } from '../storage/dto/upload-archivo.dto';
+import {
+  ALLOWED_IMAGE_MIME_TYPES,
+  MAX_USER_PHOTO_SIZE_BYTES,
+} from '../storage/storage.constants';
+import { createMulterMemoryOptions } from '../storage/utils/file-validation.util';
 import { ActualizarAlumnoDto } from './dto/actualizar-alumno.dto';
 import { CrearAlumnoAdminDto } from './dto/crear-alumno-admin.dto';
 import { CrearSolicitudUsuarioDto } from './dto/crear-solicitud-usuario.dto';
@@ -94,6 +106,56 @@ export class UsuariosController {
       dto,
       extraerMetadatosForenses(req),
     );
+  }
+
+  /**
+   * Sube la fotografía oficial del solicitante previo al registro de su solicitud de inscripción.
+   */
+  @Post('solicitud/foto')
+  @UseInterceptors(
+    FileInterceptor(
+      'foto',
+      createMulterMemoryOptions(
+        ALLOWED_IMAGE_MIME_TYPES,
+        MAX_USER_PHOTO_SIZE_BYTES,
+      ),
+    ),
+  )
+  @HttpCode(HttpStatus.CREATED)
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['foto'],
+      properties: {
+        foto: {
+          type: 'string',
+          format: 'binary',
+          description: 'Fotografía oficial (JPEG, PNG o WebP, máximo 2 MB).',
+        },
+      },
+    },
+  })
+  @ApiOperation({
+    operationId: 'subirFotografiaSolicitud',
+    summary: 'Subir fotografía para solicitud de inscripción',
+    description:
+      'Valida tipo MIME/firma binaria y tamaño máximo (2 MB), almacena la fotografía en MinIO y devuelve la URL relativa para enviarla en POST /usuarios/solicitud.',
+  })
+  @ApiCreatedResponse({
+    description: 'Fotografía validada y almacenada exitosamente.',
+    type: UploadArchivoResponseDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'Archivo faltante, formato no permitido o imagen corrupta.',
+  })
+  @ApiPayloadTooLargeResponse({
+    description: 'La fotografía excede el tamaño máximo de 2 MB.',
+  })
+  async subirFotografiaSolicitud(
+    @UploadedFile() foto: Express.Multer.File | undefined,
+  ): Promise<UploadArchivoResponseDto> {
+    return this.usuariosService.subirFotografiaSolicitud(foto);
   }
 
   /**
@@ -397,6 +459,76 @@ export class UsuariosController {
     return this.usuariosService.dictaminarUsuario(
       params.id,
       dto,
+      actor,
+      extraerMetadatosForenses(req),
+    );
+  }
+
+  /**
+   * Actualiza o reemplaza la fotografía oficial de un usuario existente (personal autorizado).
+   */
+  @Patch(':id/foto')
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(...ROLES_GESTION_PADRON)
+  @UseInterceptors(
+    FileInterceptor(
+      'foto',
+      createMulterMemoryOptions(
+        ALLOWED_IMAGE_MIME_TYPES,
+        MAX_USER_PHOTO_SIZE_BYTES,
+      ),
+    ),
+  )
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['foto'],
+      properties: {
+        foto: {
+          type: 'string',
+          format: 'binary',
+          description: 'Fotografía oficial (JPEG, PNG o WebP, máximo 2 MB).',
+        },
+      },
+    },
+  })
+  @ApiOperation({
+    operationId: 'actualizarFotografiaUsuario',
+    summary: 'Actualizar fotografía de usuario',
+    description:
+      'Sube una nueva fotografía oficial a MinIO, actualiza fotografiaUrl en PostgreSQL y elimina la fotografía anterior si pertenecía al almacenamiento local.',
+  })
+  @ApiOkResponse({
+    description: 'Fotografía del usuario actualizada correctamente.',
+    type: UsuarioPublicoDto,
+  })
+  @ApiBadRequestResponse({
+    description: 'Archivo faltante, formato no permitido o imagen corrupta.',
+  })
+  @ApiPayloadTooLargeResponse({
+    description: 'La fotografía excede el tamaño máximo de 2 MB.',
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
+  @ApiForbiddenResponse({
+    description: 'Sin permisos para actualizar fotografías de usuarios.',
+  })
+  @ApiNotFoundResponse({
+    description: 'Usuario no encontrado.',
+  })
+  async actualizarFotografiaUsuario(
+    @Param() params: UsuarioIdParamDto,
+    @UploadedFile() foto: Express.Multer.File | undefined,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req?: Request,
+  ): Promise<UsuarioPublicoDto> {
+    return this.usuariosService.actualizarFotografiaUsuario(
+      params.id,
+      foto,
       actor,
       extraerMetadatosForenses(req),
     );

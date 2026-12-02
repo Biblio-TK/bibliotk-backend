@@ -26,6 +26,8 @@ describe('UsuariosRepository (auditoría forense)', () => {
     aprobadoPorId: null,
     fechaAprobacion: null,
     motivoRechazoOSuspension: null,
+    aceptoTerminos: true,
+    fechaConsentimientoDatos: new Date('2026-11-29T12:00:00Z'),
     ultimoAcceso: null,
     createdAt: new Date('2026-11-29T12:00:00Z'),
     updatedAt: new Date('2026-11-29T12:00:00Z'),

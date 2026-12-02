@@ -1,5 +1,7 @@
 import { Transform } from 'class-transformer';
 import {
+  Equals,
+  IsBoolean,
   IsEmail,
   IsNotEmpty,
   IsOptional,
@@ -141,4 +143,18 @@ export class CrearSolicitudUsuarioDto {
     message: 'La carrera o área no puede exceder 120 caracteres.',
   })
   carreraOArea?: string | null;
+
+  /**
+   * Conformidad explícita del solicitante autorizando la integración de su fotografía en la credencial digital y controles de acceso (Sección 16.5).
+   * @example true
+   */
+  @IsBoolean({
+    message:
+      'El campo aceptaTerminos debe ser un valor booleano verdadero (true).',
+  })
+  @Equals(true, {
+    message:
+      'Debe aceptar el aviso de privacidad y el consentimiento para el uso de su fotografía y datos personales.',
+  })
+  aceptaTerminos!: boolean;
 }

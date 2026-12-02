@@ -136,6 +136,15 @@ export interface ActualizarPersonalTxInput {
   userAgent?: string | null;
 }
 
+export interface ActualizarFotografiaTxInput {
+  usuarioId: string;
+  fotografiaUrl: string;
+  actorId: string;
+  actorRol: RolUsuario;
+  direccionIp?: string | null;
+  userAgent?: string | null;
+}
+
 export interface KpisUsuariosRow {
   totalUsuarios: number;
   conMora: number;
@@ -835,6 +844,49 @@ export class UsuariosRepository {
         datosNuevos: this.sanitizeUserForAudit(usuarioActualizado),
         detallesAdicionales:
           'Baja lógica de personal de biblioteca: cuenta marcada como INACTIVO.',
+        direccionIp: input.direccionIp ?? null,
+        userAgent: input.userAgent ?? null,
+      });
+
+      return usuarioActualizado;
+    });
+  }
+
+  async actualizarFotografiaEnTransaccion(
+    input: ActualizarFotografiaTxInput,
+  ): Promise<UsuarioRecord> {
+    return this.db.transaction(async (tx) => {
+      const now = new Date();
+
+      const [usuarioAnterior] = await tx
+        .select()
+        .from(usuarios)
+        .where(eq(usuarios.id, input.usuarioId))
+        .limit(1);
+
+      const [usuarioActualizado] = await tx
+        .update(usuarios)
+        .set({
+          fotografiaUrl: input.fotografiaUrl,
+          updatedAt: now,
+        })
+        .where(eq(usuarios.id, input.usuarioId))
+        .returning();
+
+      await tx.insert(logsSistema).values({
+        usuarioId: input.actorId,
+        rolEnMomento: input.actorRol,
+        nivel: 'INFO',
+        modulo: 'USUARIOS',
+        accion: 'ACTUALIZAR_FOTOGRAFIA_USUARIO',
+        entidadAfectada: 'usuarios',
+        entidadId: input.usuarioId,
+        datosAnteriores: usuarioAnterior
+          ? this.sanitizeUserForAudit(usuarioAnterior)
+          : null,
+        datosNuevos: this.sanitizeUserForAudit(usuarioActualizado),
+        detallesAdicionales:
+          'Actualización de fotografía oficial para la credencial digital del usuario.',
         direccionIp: input.direccionIp ?? null,
         userAgent: input.userAgent ?? null,
       });

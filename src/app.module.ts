@@ -12,6 +12,7 @@ import { CatalogoModule } from './modules/catalogo/catalogo.module';
 import { CirculacionModule } from './modules/circulacion/circulacion.module';
 import { MultasModule } from './modules/multas/multas.module';
 import { PrestamosModule } from './modules/prestamos/prestamos.module';
+import { StorageModule } from './modules/storage/storage.module';
 import { SyncOfflineModule } from './modules/sync-offline/sync-offline.module';
 import { UsuariosModule } from './modules/usuarios/usuarios.module';
 import { UsersModule } from './users/users.module';
@@ -24,6 +25,7 @@ import { UsersModule } from './users/users.module';
     }),
     ScheduleModule.forRoot(),
     DatabaseModule,
+    StorageModule,
     UsersModule,
     AuthModule,
     BooksModule,
