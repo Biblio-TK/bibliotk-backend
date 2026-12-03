@@ -263,6 +263,7 @@ describe('HTTP Security & Rate Limiting', () => {
             email: 'ana@universidad.edu.mx',
             password: 'Password#2026',
             aceptaTerminos: true,
+            recaptchaToken: 'test-recaptcha-token',
           })
           .expect(201);
       }
@@ -277,6 +278,7 @@ describe('HTTP Security & Rate Limiting', () => {
           email: 'ana@universidad.edu.mx',
           password: 'Password#2026',
           aceptaTerminos: true,
+          recaptchaToken: 'test-recaptcha-token',
         })
         .expect(429);
     } finally {

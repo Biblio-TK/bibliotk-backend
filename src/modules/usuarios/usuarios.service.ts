@@ -45,6 +45,7 @@ import type {
   FiltroPersonalDto,
   PaginatedPersonalResponseDto,
 } from './dto/personal.dto';
+import { RecaptchaService } from './recaptcha.service';
 import { UsuariosRepository } from './repositories/usuarios.repository';
 
 const BCRYPT_SALT_ROUNDS = 10;
@@ -56,6 +57,7 @@ export class UsuariosService {
     private readonly usuariosRepository: UsuariosRepository,
     private readonly circulacionService: CirculacionService,
     private readonly storageService: StorageService,
+    private readonly recaptchaService: RecaptchaService,
   ) {}
 
   async subirFotografiaSolicitud(
@@ -133,6 +135,11 @@ export class UsuariosService {
         'Debe aceptar el aviso de privacidad y el consentimiento para el uso de su fotografía y datos personales.',
       );
     }
+
+    await this.recaptchaService.verifyToken(
+      dto.recaptchaToken,
+      meta?.direccionIp ?? null,
+    );
 
     const normalizedEmail = dto.email.trim().toLowerCase();
     const normalizedMatricula = dto.matriculaOIdentificador

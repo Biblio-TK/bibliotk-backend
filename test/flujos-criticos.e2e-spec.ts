@@ -171,7 +171,20 @@ describe('Flujos Críticos y RBAC (e2e)', () => {
   });
 
   describe('2. Solicitud de inscripción, consentimiento y dictamen de usuario', () => {
-    it('debe rechazar con 400 una solicitud si aceptaTerminos no es true', async () => {
+    it('debe rechazar con 400 una solicitud si falta recaptchaToken o aceptaTerminos no es true', async () => {
+      await request(ctx.app.getHttpServer())
+        .post('/usuarios/solicitud')
+        .set('X-Forwarded-For', buildClientIpHeader(9))
+        .send({
+          matriculaOIdentificador: `SOL-${runSuffix}`,
+          nombre: 'Lucía',
+          apellidos: 'Hernández E2E',
+          email: `e2e.solicitud.${runSuffix}@bibliotk.test`,
+          password: 'PasswordSolicitud#2026',
+          aceptaTerminos: true,
+        })
+        .expect(400);
+
       await request(ctx.app.getHttpServer())
         .post('/usuarios/solicitud')
         .set('X-Forwarded-For', buildClientIpHeader(10))
@@ -182,6 +195,7 @@ describe('Flujos Críticos y RBAC (e2e)', () => {
           email: `e2e.solicitud.${runSuffix}@bibliotk.test`,
           password: 'PasswordSolicitud#2026',
           aceptaTerminos: false,
+          recaptchaToken: 'e2e-recaptcha-token',
         })
         .expect(400);
     });
@@ -201,6 +215,7 @@ describe('Flujos Críticos y RBAC (e2e)', () => {
           password: solicitudUsuarioPassword,
           carreraOArea: 'Ingeniería en Software',
           aceptaTerminos: true,
+          recaptchaToken: 'e2e-recaptcha-token',
         })
         .expect(201);
 

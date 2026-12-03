@@ -20,11 +20,13 @@ import {
 import { StorageService } from '../storage/storage.service';
 import type { CrearSolicitudUsuarioDto } from './dto/crear-solicitud-usuario.dto';
 import type { DictaminarUsuarioDto } from './dto/dictaminar-usuario.dto';
+import { RecaptchaService } from './recaptcha.service';
 import { UsuariosRepository } from './repositories/usuarios.repository';
 import { UsuariosService } from './usuarios.service';
 
 describe('UsuariosService', () => {
   let service: UsuariosService;
+  let recaptchaService: jest.Mocked<Pick<RecaptchaService, 'verifyToken'>>;
   let storageService: jest.Mocked<
     Pick<StorageService, 'uploadFile' | 'deleteFileByUrl'>
   >;
@@ -94,6 +96,10 @@ describe('UsuariosService', () => {
   };
 
   beforeEach(async () => {
+    recaptchaService = {
+      verifyToken: jest.fn().mockResolvedValue(undefined),
+    };
+
     storageService = {
       uploadFile: jest.fn(),
       deleteFileByUrl: jest.fn().mockResolvedValue(undefined),
@@ -127,6 +133,10 @@ describe('UsuariosService', () => {
           useValue: storageService,
         },
         {
+          provide: RecaptchaService,
+          useValue: recaptchaService,
+        },
+        {
           provide: CirculacionService,
           useValue: {
             obtenerEstadoCirculacion: jest.fn().mockResolvedValue({
@@ -154,6 +164,7 @@ describe('UsuariosService', () => {
       fotografiaUrl: 'https://storage.bibliotk.edu.mx/perfiles/202614098.webp',
       carreraOArea: 'Ingeniería en Sistemas Computacionales',
       aceptaTerminos: true,
+      recaptchaToken: 'valid-recaptcha-token',
     };
 
     it('debe crear una solicitud en estado PENDIENTE con rol LECTOR, registrar consentimiento y ocultar passwordHash', async () => {
@@ -166,6 +177,10 @@ describe('UsuariosService', () => {
         userAgent: 'Mozilla/5.0',
       });
 
+      expect(recaptchaService.verifyToken).toHaveBeenCalledWith(
+        'valid-recaptcha-token',
+        '203.0.113.10',
+      );
       expect(repository.findByEmail).toHaveBeenCalledWith(
         'mfernanda.gonzalez@universidad.edu.mx',
       );
@@ -187,6 +202,25 @@ describe('UsuariosService', () => {
       ).toBe(true);
       expect('passwordHash' in result).toBe(false);
       expect(result.estado).toBe('PENDIENTE');
+    });
+
+    it('debe lanzar ForbiddenException y evitar consultar BD o crear solicitud cuando falla la verificación reCAPTCHA', async () => {
+      recaptchaService.verifyToken.mockRejectedValueOnce(
+        new ForbiddenException(
+          'La verificación anti-bot (reCAPTCHA) falló o el token no es válido. Intente nuevamente.',
+        ),
+      );
+
+      await expect(
+        service.crearSolicitud(solicitudDto, {
+          direccionIp: '203.0.113.10',
+          userAgent: 'Mozilla/5.0',
+        }),
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(repository.findByEmail).not.toHaveBeenCalled();
+      expect(repository.findByMatricula).not.toHaveBeenCalled();
+      expect(repository.createSolicitud).not.toHaveBeenCalled();
     });
 
     it('debe lanzar BadRequestException si aceptaTerminos no es true', async () => {

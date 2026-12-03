@@ -1,4 +1,8 @@
-import { type INestApplication, ValidationPipe } from '@nestjs/common';
+import {
+  ForbiddenException,
+  type INestApplication,
+  ValidationPipe,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
@@ -30,6 +34,7 @@ import type {
   UsuarioPublicoDto,
   ValidacionQrMostradorDto,
 } from './dto/filtro-usuarios.dto';
+import { RecaptchaService } from './recaptcha.service';
 import { UsuariosRepository } from './repositories/usuarios.repository';
 import { UsuariosController } from './usuarios.controller';
 import { UsuariosService } from './usuarios.service';
@@ -106,6 +111,7 @@ describe('UsuariosController', () => {
       email: 'mfernanda.gonzalez@universidad.edu.mx',
       password: 'Password#2026',
       aceptaTerminos: true,
+      recaptchaToken: 'valid-recaptcha-token',
     };
     service.crearSolicitud.mockResolvedValue(mockUsuarioPublico);
 
@@ -248,6 +254,7 @@ describe('UsuariosController', () => {
     let app: INestApplication<App>;
     let jwtService: JwtService;
     let dictaminarEnTransaccionMock: jest.Mock;
+    let verifyTokenMock: jest.Mock;
 
     const lectorPropietario: UsuarioRecord = {
       ...mockUsuarioPublico,
@@ -311,6 +318,7 @@ describe('UsuariosController', () => {
     };
 
     beforeAll(async () => {
+      verifyTokenMock = jest.fn().mockResolvedValue(undefined);
       dictaminarEnTransaccionMock = jest.fn(() =>
         Promise.resolve({
           usuario: {
@@ -406,6 +414,12 @@ describe('UsuariosController', () => {
                 size: 16,
               }),
               deleteFileByUrl: jest.fn().mockResolvedValue(undefined),
+            },
+          },
+          {
+            provide: RecaptchaService,
+            useValue: {
+              verifyToken: verifyTokenMock,
             },
           },
           {
@@ -598,7 +612,7 @@ describe('UsuariosController', () => {
         .expect(200);
     });
 
-    it('POST /usuarios/solicitud debe exigir aceptaTerminos: true (400 si falta o es false, 201 si es true)', async () => {
+    it('POST /usuarios/solicitud debe exigir aceptaTerminos: true y recaptchaToken válido (400 si falta/vacío, 403 si falla reCAPTCHA, 201 si es válido)', async () => {
       const server = app.getHttpServer();
       const baseBody = {
         matriculaOIdentificador: '202699111',
@@ -610,17 +624,48 @@ describe('UsuariosController', () => {
 
       await request(server)
         .post('/usuarios/solicitud')
-        .send(baseBody)
+        .send({ ...baseBody, aceptaTerminos: true })
         .expect(400);
 
       await request(server)
         .post('/usuarios/solicitud')
-        .send({ ...baseBody, aceptaTerminos: false })
+        .send({ ...baseBody, aceptaTerminos: true, recaptchaToken: '   ' })
         .expect(400);
+
+      await request(server)
+        .post('/usuarios/solicitud')
+        .send({ ...baseBody, recaptchaToken: 'valid-recaptcha-token' })
+        .expect(400);
+
+      await request(server)
+        .post('/usuarios/solicitud')
+        .send({
+          ...baseBody,
+          aceptaTerminos: false,
+          recaptchaToken: 'valid-recaptcha-token',
+        })
+        .expect(400);
+
+      verifyTokenMock.mockRejectedValueOnce(
+        new ForbiddenException('Verificación reCAPTCHA inválida.'),
+      );
+
+      await request(server)
+        .post('/usuarios/solicitud')
+        .send({
+          ...baseBody,
+          aceptaTerminos: true,
+          recaptchaToken: 'invalid-recaptcha-token',
+        })
+        .expect(403);
 
       const createdRes = await request(server)
         .post('/usuarios/solicitud')
-        .send({ ...baseBody, aceptaTerminos: true })
+        .send({
+          ...baseBody,
+          aceptaTerminos: true,
+          recaptchaToken: 'valid-recaptcha-token',
+        })
         .expect(201);
 
       const createdBody = createdRes.body as {

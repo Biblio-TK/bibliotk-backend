@@ -89,14 +89,18 @@ export class UsuariosController {
     operationId: 'crearSolicitudUsuario',
     summary: 'Registrar solicitud de inscripción',
     description:
-      'Crea una nueva cuenta de lector en estado PENDIENTE verificando que la matrícula y el correo no estén duplicados.',
+      'Verifica el token anti-bot de Google reCAPTCHA y crea una nueva cuenta de lector en estado PENDIENTE comprobando que la matrícula y el correo no estén duplicados.',
   })
   @ApiCreatedResponse({
     description: 'Solicitud creada exitosamente.',
     type: UsuarioPublicoDto,
   })
   @ApiBadRequestResponse({
-    description: 'Datos de entrada inválidos.',
+    description: 'Datos de entrada inválidos o token reCAPTCHA ausente/vacío.',
+  })
+  @ApiForbiddenResponse({
+    description:
+      'Verificación anti-bot (reCAPTCHA) rechazada, expirada o no disponible.',
   })
   @ApiConflictResponse({
     description: 'La matrícula o el correo electrónico ya están registrados.',
