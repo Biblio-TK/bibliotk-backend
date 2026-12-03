@@ -9,6 +9,11 @@ import {
   MaxLength,
   MinLength,
 } from 'class-validator';
+import {
+  IsStrongUsuarioPassword,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+} from './usuario-validators.decorator';
 
 export class CrearSolicitudUsuarioDto {
   /**
@@ -75,17 +80,18 @@ export class CrearSolicitudUsuarioDto {
   email!: string;
 
   /**
-   * Contraseña de acceso en texto plano (se almacena encriptada mediante bcrypt).
+   * Contraseña de acceso en texto plano (se almacena encriptada mediante bcrypt; mínimo 8 caracteres, 1 mayúscula, 1 minúscula, 1 número y 1 carácter especial).
    * @example 'BiblioTK#2026'
    */
   @IsString({ message: 'La contraseña debe ser una cadena de texto.' })
   @IsNotEmpty({ message: 'La contraseña es obligatoria.' })
-  @MinLength(8, {
+  @MinLength(PASSWORD_MIN_LENGTH, {
     message: 'La contraseña debe tener al menos 8 caracteres.',
   })
-  @MaxLength(72, {
+  @MaxLength(PASSWORD_MAX_LENGTH, {
     message: 'La contraseña no puede exceder 72 caracteres.',
   })
+  @IsStrongUsuarioPassword()
   password!: string;
 
   /**

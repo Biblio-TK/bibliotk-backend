@@ -7,9 +7,21 @@ import {
   IsOptional,
   IsString,
   Length,
+  Max,
   MaxLength,
   Min,
+  MinLength,
 } from 'class-validator';
+import {
+  IsFutureIsoDate,
+  IsStrongUsuarioPassword,
+  MAX_DIAS_PRESTAMO,
+  MAX_LIMITE_LIBROS,
+  MIN_DIAS_PRESTAMO,
+  MIN_LIMITE_LIBROS,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+} from './usuario-validators.decorator';
 
 export class CrearAlumnoAdminDto {
   /**
@@ -72,15 +84,19 @@ export class CrearAlumnoAdminDto {
   email!: string;
 
   /**
-   * Contraseña de acceso en texto plano (opcional). Si se omite, se utiliza la matrícula como contraseña por defecto.
+   * Contraseña de acceso en texto plano (obligatoria; mínimo 8 caracteres, 1 mayúscula, 1 minúscula, 1 número y 1 carácter especial).
    * @example 'AlumnoPass2026!'
    */
-  @IsOptional()
   @IsString({ message: 'La contraseña debe ser una cadena de texto.' })
-  @Length(6, 100, {
-    message: 'La contraseña debe tener entre 6 y 100 caracteres.',
+  @IsNotEmpty({ message: 'La contraseña es obligatoria.' })
+  @MinLength(PASSWORD_MIN_LENGTH, {
+    message: 'La contraseña debe tener al menos 8 caracteres.',
   })
-  password?: string;
+  @MaxLength(PASSWORD_MAX_LENGTH, {
+    message: 'La contraseña no puede exceder 72 caracteres.',
+  })
+  @IsStrongUsuarioPassword()
+  password!: string;
 
   /**
    * Número telefónico de contacto del alumno (opcional).
@@ -139,28 +155,38 @@ export class CrearAlumnoAdminDto {
   carreraOArea?: string | null;
 
   /**
-   * Cantidad máxima de libros permitidos en préstamo simultáneo.
+   * Cantidad máxima de libros permitidos en préstamo simultáneo (entre 0 y 10).
    * @example 3
    */
   @IsOptional()
   @Type(() => Number)
   @IsInt({ message: 'El límite de libros debe ser un número entero.' })
-  @Min(0, { message: 'El límite de libros no puede ser negativo.' })
+  @Min(MIN_LIMITE_LIBROS, {
+    message: 'El límite de libros no puede ser negativo.',
+  })
+  @Max(MAX_LIMITE_LIBROS, {
+    message: 'El límite de libros no puede exceder 10.',
+  })
   limiteLibros?: number;
 
   /**
-   * Plazo máximo en días autorizado para préstamos del alumno.
+   * Plazo máximo en días autorizado para préstamos del alumno (entre 1 y 30).
    * @example 14
    */
   @IsOptional()
   @Type(() => Number)
   @IsInt({ message: 'Los días de préstamo deben ser un número entero.' })
-  @Min(1, { message: 'Los días de préstamo deben ser al menos 1.' })
+  @Min(MIN_DIAS_PRESTAMO, {
+    message: 'Los días de préstamo deben ser al menos 1.',
+  })
+  @Max(MAX_DIAS_PRESTAMO, {
+    message: 'Los días de préstamo no pueden exceder 30.',
+  })
   diasPrestamo?: number;
 
   /**
-   * Fecha límite de vigencia de la credencial digital QR en formato ISO 8601 (opcional).
-   * @example '2026-12-31T23:59:59.000Z'
+   * Fecha límite de vigencia futura para la credencial digital QR en formato ISO 8601 (opcional).
+   * @example '2028-12-31T23:59:59.000Z'
    */
   @IsOptional()
   @IsISO8601(
@@ -170,5 +196,6 @@ export class CrearAlumnoAdminDto {
         'La fecha de expiración de la credencial debe tener un formato ISO 8601 válido.',
     },
   )
+  @IsFutureIsoDate()
   fechaExpiracionCredencial?: string | null;
 }
