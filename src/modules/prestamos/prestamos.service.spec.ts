@@ -692,4 +692,119 @@ describe('PrestamosService', () => {
       expect(res.prestamo.fechaDevolucionReal).toBe(fechaDevolucionOffline);
     });
   });
+
+  describe('previsualizarEjemplar()', () => {
+    it('debe devolver la vista previa pública de un ejemplar disponible por código de inventario sin datos administrativos', async () => {
+      repository.findEjemplarByIdentifier.mockResolvedValueOnce({
+        ejemplar: {
+          ...mockEjemplar,
+          estado: 'DISPONIBLE',
+          costoEstimado: '850.00',
+          donadorOProveedor: 'Proveedor Interno Confidencial',
+          observacionesCondicion: 'Nota interna solo para personal',
+        },
+        libro: mockLibro,
+        autor: 'Robert C. Martin',
+        autores: ['Robert C. Martin'],
+      });
+
+      const res = await service.previsualizarEjemplar('  BTK-2026-CC0001  ');
+
+      expect(repository.findEjemplarByIdentifier).toHaveBeenCalledWith(
+        'BTK-2026-CC0001',
+      );
+      expect(res).toEqual({
+        ejemplarId: mockEjemplar.id,
+        libroId: mockLibro.id,
+        titulo: mockLibro.titulo,
+        autores: ['Robert C. Martin'],
+        isbn: mockLibro.isbn,
+        portadaUrl: mockLibro.portadaUrl,
+        codigoInventario: mockEjemplar.codigoInventario,
+        signaturaTopografica: mockEjemplar.signaturaTopografica,
+        pasillo: mockEjemplar.pasillo,
+        estante: mockEjemplar.estante,
+        nivelRepisa: mockEjemplar.nivelRepisa,
+        estado: 'DISPONIBLE',
+        disponibleParaPrestamo: true,
+      });
+
+      const rawResponse = res as unknown as Record<string, unknown>;
+      expect(rawResponse['costoEstimado']).toBeUndefined();
+      expect(rawResponse['donadorOProveedor']).toBeUndefined();
+      expect(rawResponse['observacionesCondicion']).toBeUndefined();
+      expect(rawResponse['adquisicion']).toBeUndefined();
+      expect(rawResponse['registradoPorId']).toBeUndefined();
+    });
+
+    it('debe resolver vista previa por ISBN con múltiples autores y portada placeholder cuando portadaUrl es null', async () => {
+      repository.findEjemplarByIdentifier.mockResolvedValueOnce({
+        ejemplar: { ...mockEjemplar, estado: 'DISPONIBLE' },
+        libro: { ...mockLibro, portadaUrl: null },
+        autor: 'Erich Gamma, Richard Helm, Ralph Johnson, John Vlissides',
+        autores: [
+          'Erich Gamma',
+          'Richard Helm',
+          'Ralph Johnson',
+          'John Vlissides',
+        ],
+      });
+
+      const res = await service.previsualizarEjemplar('978-0-13-235088-4');
+
+      expect(res.autores).toEqual([
+        'Erich Gamma',
+        'Richard Helm',
+        'Ralph Johnson',
+        'John Vlissides',
+      ]);
+      expect(res.portadaUrl).toBe('/assets/images/book-placeholder.webp');
+      expect(res.disponibleParaPrestamo).toBe(true);
+    });
+
+    it('debe lanzar BadRequestException cuando el código está vacío', async () => {
+      await expect(service.previsualizarEjemplar('   ')).rejects.toThrow(
+        BadRequestException,
+      );
+    });
+
+    it('debe lanzar NotFoundException cuando no existe ningún ejemplar o libro con el código/ISBN', async () => {
+      repository.findEjemplarByIdentifier.mockResolvedValueOnce(undefined);
+
+      await expect(
+        service.previsualizarEjemplar('BTK-INEXISTENTE'),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it.each([
+      ['PRESTADO', 'prestado'],
+      ['SOLO_SALA', 'SOLO_SALA'],
+      ['EN_REPARACION', 'EN_REPARACION'],
+      ['EXTRAVIADO', 'EXTRAVIADO'],
+      ['BAJA', 'BAJA'],
+    ] as const)(
+      'debe lanzar ConflictException descriptivo cuando el ejemplar está en estado %s',
+      async (estadoNoDisponible, textoEsperado) => {
+        repository.findEjemplarByIdentifier.mockResolvedValueOnce({
+          ejemplar: { ...mockEjemplar, estado: estadoNoDisponible },
+          libro: mockLibro,
+          autor: 'Robert C. Martin',
+        });
+
+        await expect(
+          service.previsualizarEjemplar(mockEjemplar.codigoInventario),
+        ).rejects.toThrow(ConflictException);
+
+        repository.findEjemplarByIdentifier.mockResolvedValueOnce({
+          ejemplar: { ...mockEjemplar, estado: estadoNoDisponible },
+          libro: mockLibro,
+          autor: 'Robert C. Martin',
+        });
+
+        await expect(
+          service.previsualizarEjemplar(mockEjemplar.codigoInventario),
+        ).rejects.toThrow(textoEsperado);
+      },
+    );
+  });
 });

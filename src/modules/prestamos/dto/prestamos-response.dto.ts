@@ -372,6 +372,86 @@ export class MetadatosPaginacionPrestamosDto {
   hasNextPage!: boolean;
 }
 
+export class PreviewEjemplarPrestamoDto {
+  /**
+   * Identificador UUID del ejemplar físico disponible.
+   * @example '660e8400-e29b-41d4-a716-446655440001'
+   */
+  ejemplarId!: string;
+
+  /**
+   * Identificador UUID de la ficha bibliográfica (libro).
+   * @example '770e8400-e29b-41d4-a716-446655440002'
+   */
+  libroId!: string;
+
+  /**
+   * Título de la obra bibliográfica.
+   * @example 'Clean Code: Manual de desarrollo ágil de software'
+   */
+  titulo!: string;
+
+  /**
+   * Lista de autores de la obra bibliográfica.
+   * @example ['Robert C. Martin']
+   */
+  autores!: string[];
+
+  /**
+   * Código ISBN-10 o ISBN-13 del libro, si cuenta con uno registrado.
+   * @example '9780132350884'
+   */
+  isbn!: string | null;
+
+  /**
+   * URL pública de la imagen de portada del libro.
+   * @example 'https://covers.openlibrary.org/b/isbn/9780132350884-L.jpg'
+   */
+  portadaUrl!: string;
+
+  /**
+   * Código de inventario único adherido al ejemplar físico disponible.
+   * @example 'BTK-2026-CC0001'
+   */
+  codigoInventario!: string;
+
+  /**
+   * Signatura topográfica del ejemplar.
+   * @example 'QA76.73.C153 M37'
+   */
+  signaturaTopografica!: string;
+
+  /**
+   * Pasillo físico de ubicación del ejemplar.
+   * @example 'Pasillo A-1'
+   */
+  pasillo!: string;
+
+  /**
+   * Estante o anaquel físico de ubicación del ejemplar.
+   * @example 'Estante 2'
+   */
+  estante!: string;
+
+  /**
+   * Nivel de repisa donde se encuentra el ejemplar, si está especificado.
+   * @example 'Nivel 1'
+   */
+  nivelRepisa!: string | null;
+
+  /**
+   * Estado operativo actual del ejemplar físico.
+   * @example 'DISPONIBLE'
+   */
+  estado!: EstadoEjemplar;
+
+  /**
+   * Indica si el ejemplar está disponible para préstamo a domicilio / autopréstamo.
+   * @example true
+   */
+  disponibleParaPrestamo!: boolean;
+}
+
 export class PaginatedPrestamosResponseDto {
   /**
    * Arreglo de préstamos detallados para la página solicitada.

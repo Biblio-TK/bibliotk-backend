@@ -37,8 +37,10 @@ import {
   PaginatedPrestamosResponseDto,
   PanelLectorPrestamosDto,
   PrestamoDetalladoDto,
+  PreviewEjemplarPrestamoDto,
   ResultadoDevolucionDto,
 } from './dto/prestamos-response.dto';
+import { PreviewEjemplarQueryDto } from './dto/preview-ejemplar.dto';
 import {
   PrestamoIdParamDto,
   RegistrarDevolucionDto,
@@ -173,6 +175,43 @@ export class PrestamosController {
     @Query() filtro: FiltroPrestamosDto,
   ): Promise<PaginatedPrestamosResponseDto> {
     return this.prestamosService.listarPrestamos(filtro);
+  }
+
+  /**
+   * Previsualiza la ficha pública y disponibilidad de un ejemplar por código de inventario o ISBN para autopréstamo.
+   */
+  @Get('preview-ejemplar')
+  @Roles(...ROLES_TODOS_AUTENTICADOS)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'previsualizarEjemplarPrestamo',
+    summary: 'Previsualizar ejemplar por código o ISBN para autopréstamo',
+    description:
+      'Consulta la ficha pública de un libro y verifica la disponibilidad de un ejemplar a partir de su código de inventario (BTK-...) o ISBN antes de confirmar el autopréstamo, sin exponer datos administrativos.',
+  })
+  @ApiOkResponse({
+    description: 'Vista previa pública del ejemplar disponible para préstamo.',
+    type: PreviewEjemplarPrestamoDto,
+  })
+  @ApiBadRequestResponse({
+    description:
+      'El parámetro codigo es obligatorio o tiene un formato inválido.',
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
+  @ApiNotFoundResponse({
+    description:
+      'No se encontró ningún ejemplar o libro con el código o ISBN proporcionado.',
+  })
+  @ApiConflictResponse({
+    description:
+      'El ejemplar o título existe pero no cuenta con copias disponibles para préstamo a domicilio (PRESTADO, SOLO_SALA, EN_REPARACION, EXTRAVIADO o BAJA).',
+  })
+  async previsualizarEjemplar(
+    @Query() query: PreviewEjemplarQueryDto,
+  ): Promise<PreviewEjemplarPrestamoDto> {
+    return this.prestamosService.previsualizarEjemplar(query.codigo);
   }
 
   /**
