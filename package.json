@@ -19,6 +19,7 @@
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "db:seed": "ts-node src/database/seed.ts",
+    "mfa:reset": "ts-node src/database/mfa-reset.ts",
     "prepare": "husky"
   },
   "dependencies": {
@@ -38,6 +39,7 @@
     "class-validator": "^0.15.1",
     "drizzle-orm": "^0.45.4",
     "helmet": "^8.3.0",
+    "otplib": "^12.0.1",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "pg": "^8.23.1",

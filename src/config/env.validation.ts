@@ -9,6 +9,23 @@ export const envSchema = z
     DATABASE_URL: z.string().url(),
     JWT_SECRET: z.string().min(16),
     JWT_EXPIRES_IN: z.string().default('8h'),
+    /**
+     * Si es `true`, ADMIN y BIBLIOTECARIO deben enrolar y usar MFA (TOTP).
+     * Aun en `false`, quien ya tenga MFA habilitado debe usarlo.
+     */
+    MFA_ENFORCED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+    /**
+     * Clave AES-256 (32 bytes en base64) para cifrar secretos TOTP.
+     * Obligatoria en producción; en otros entornos se deriva de `JWT_SECRET`.
+     */
+    MFA_ENCRYPTION_KEY: z.string().trim().default(''),
+    MFA_ISSUER: z.string().trim().min(1).default('Biblio-TK'),
+    MFA_STEPUP_TTL_SECONDS: z.coerce.number().int().positive().default(300),
+    MFA_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
+    MFA_LOCK_MINUTES: z.coerce.number().int().positive().default(15),
     CORS_ORIGIN: z.string().default('http://localhost:4200'),
     GOOGLE_BOOKS_API_URL: z
       .string()
@@ -57,6 +74,21 @@ export const envSchema = z
       .default(10 * 1024 * 1024),
   })
   .superRefine((env, ctx) => {
+    const keyLength =
+      env.MFA_ENCRYPTION_KEY.length > 0
+        ? Buffer.from(env.MFA_ENCRYPTION_KEY, 'base64').length
+        : 0;
+    if (
+      (env.NODE_ENV === 'production' || env.MFA_ENCRYPTION_KEY.length > 0) &&
+      keyLength !== 32
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['MFA_ENCRYPTION_KEY'],
+        message:
+          'MFA_ENCRYPTION_KEY debe ser una clave de 32 bytes en base64 (openssl rand -base64 32); es obligatoria en producción.',
+      });
+    }
     if (
       env.NODE_ENV === 'production' &&
       env.RECAPTCHA_SECRET_KEY.length === 0

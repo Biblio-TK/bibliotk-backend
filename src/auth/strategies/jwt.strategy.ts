@@ -27,6 +27,12 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   }
 
   async validate(payload: JwtPayload): Promise<AuthenticatedUser> {
+    if (payload.scope && payload.scope !== 'access') {
+      throw new UnauthorizedException(
+        'El token no es válido para acceder a este recurso.',
+      );
+    }
+
     const user = await this.usersRepository.findById(payload.sub);
 
     if (!user) {

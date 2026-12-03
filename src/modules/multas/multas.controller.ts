@@ -26,6 +26,8 @@ import {
 import type { Request } from 'express';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
+import { MfaGuard } from '../../auth/mfa/guards/mfa.guard';
+import { RequireMfa } from '../../auth/mfa/decorators/require-mfa.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
@@ -57,7 +59,7 @@ const ROLES_TODOS_AUTENTICADOS = ['ADMIN', 'BIBLIOTECARIO', 'LECTOR'] as const;
 
 @ApiTags('Multas')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, MfaGuard)
 @Controller('multas')
 export class MultasController {
   constructor(private readonly multasService: MultasService) {}
@@ -97,6 +99,7 @@ export class MultasController {
    * Registra una multa por daño físico o pérdida de un ejemplar.
    */
   @Post('sancion-material')
+  @RequireMfa('MULTA_SANCION_MATERIAL')
   @Roles(...ROLES_PERSONAL_BIBLIOTECA)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
@@ -136,6 +139,7 @@ export class MultasController {
    * Registra el pago en efectivo de una multa pendiente.
    */
   @Patch(':id/pagar-efectivo')
+  @RequireMfa('MULTA_PAGO_EFECTIVO')
   @Roles(...ROLES_PERSONAL_BIBLIOTECA)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -180,6 +184,7 @@ export class MultasController {
    * Condona una multa pendiente con una justificación.
    */
   @Patch(':id/condonar')
+  @RequireMfa('MULTA_CONDONAR')
   @Roles(...ROLES_PERSONAL_BIBLIOTECA)
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -281,6 +286,7 @@ export class MultasController {
    * Actualiza el valor de un parámetro de configuración.
    */
   @Patch('configuracion/:clave')
+  @RequireMfa('MULTA_CONFIG')
   @Roles('ADMIN')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({

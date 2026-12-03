@@ -6,6 +6,7 @@ import * as bcrypt from 'bcrypt';
 import { LogsRepository } from '../database/logs.repository';
 import type { UsuarioRecord } from '../database/schema';
 import { UsersRepository } from '../users/users.repository';
+import { MfaService } from './mfa/mfa.service';
 import { AuthService } from './auth.service';
 
 describe('AuthService', () => {
@@ -43,6 +44,8 @@ describe('AuthService', () => {
     updatedAt: new Date('2026-10-01T12:00:00Z'),
   };
 
+  let mfaService: { resolverDesafioLogin: jest.Mock };
+
   beforeEach(async () => {
     usersRepository = {
       findByEmailOrIdentifier: jest.fn(),
@@ -60,12 +63,17 @@ describe('AuthService', () => {
       signAsync: jest.fn().mockResolvedValue('signed-jwt-token'),
     };
 
+    mfaService = {
+      resolverDesafioLogin: jest.fn().mockResolvedValue({ tipo: 'NINGUNO' }),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
         { provide: UsersRepository, useValue: usersRepository },
         { provide: LogsRepository, useValue: logsRepository },
         { provide: JwtService, useValue: jwtService },
+        { provide: MfaService, useValue: mfaService },
         {
           provide: ConfigService,
           useValue: {
@@ -92,8 +100,8 @@ describe('AuthService', () => {
     expect(result.accessToken).toBe('signed-jwt-token');
     expect(result.tokenType).toBe('Bearer');
     expect(result.expiresIn).toBe(28800);
-    expect(result.user.id).toBe(mockActiveUser.id);
-    expect(result.user.rol).toBe('ADMIN');
+    expect(result.user?.id).toBe(mockActiveUser.id);
+    expect(result.user?.rol).toBe('ADMIN');
     expect(usersRepository.updateLastAccess).toHaveBeenCalledWith(
       mockActiveUser.id,
     );
@@ -166,5 +174,43 @@ describe('AuthService', () => {
         nivel: 'WARNING',
       }),
     );
+  });
+
+  describe('login con MFA', () => {
+    beforeEach(() => {
+      usersRepository.findByEmailOrIdentifier.mockResolvedValue(mockActiveUser);
+    });
+
+    it('debe exigir segundo factor sin emitir access token', async () => {
+      mfaService.resolverDesafioLogin.mockResolvedValue({
+        tipo: 'MFA_REQUERIDO',
+        mfaToken: 'mfa-login-token',
+      });
+
+      const result = await service.login({
+        identifier: mockActiveUser.email,
+        password: 'AdminBiblio2026!',
+      });
+
+      expect(result.mfaRequired).toBe(true);
+      expect(result.mfaToken).toBe('mfa-login-token');
+      expect(result.accessToken).toBeUndefined();
+      expect(usersRepository.updateLastAccess).not.toHaveBeenCalled();
+    });
+
+    it('debe exigir enrolamiento cuando el MFA es obligatorio y no está configurado', async () => {
+      mfaService.resolverDesafioLogin.mockResolvedValue({
+        tipo: 'ENROLAMIENTO_REQUERIDO',
+        mfaToken: 'mfa-setup-token',
+      });
+
+      const result = await service.login({
+        identifier: mockActiveUser.email,
+        password: 'AdminBiblio2026!',
+      });
+
+      expect(result.mfaSetupRequired).toBe(true);
+      expect(result.accessToken).toBeUndefined();
+    });
   });
 });

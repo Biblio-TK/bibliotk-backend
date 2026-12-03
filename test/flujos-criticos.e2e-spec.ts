@@ -116,7 +116,7 @@ describe('Flujos Críticos y RBAC (e2e)', () => {
           password: adminUser.password,
         })
         .expect(200);
-      adminToken = (adminRes.body as LoginResponseDto).accessToken;
+      adminToken = (adminRes.body as LoginResponseDto).accessToken as string;
 
       const bibRes = await request(ctx.app.getHttpServer())
         .post('/auth/login')
@@ -126,7 +126,8 @@ describe('Flujos Críticos y RBAC (e2e)', () => {
           password: bibliotecarioUser.password,
         })
         .expect(200);
-      bibliotecarioToken = (bibRes.body as LoginResponseDto).accessToken;
+      bibliotecarioToken = (bibRes.body as LoginResponseDto)
+        .accessToken as string;
 
       const lectorRes = await request(ctx.app.getHttpServer())
         .post('/auth/login')
@@ -136,7 +137,7 @@ describe('Flujos Críticos y RBAC (e2e)', () => {
           password: lectorUser.password,
         })
         .expect(200);
-      lectorToken = (lectorRes.body as LoginResponseDto).accessToken;
+      lectorToken = (lectorRes.body as LoginResponseDto).accessToken as string;
 
       expect(adminToken).toBeTruthy();
       expect(bibliotecarioToken).toBeTruthy();
@@ -314,7 +315,7 @@ describe('Flujos Críticos y RBAC (e2e)', () => {
         .expect(200);
 
       solicitudUsuarioToken = (loginAprobadoRes.body as LoginResponseDto)
-        .accessToken;
+        .accessToken as string;
 
       const credencialRes = await request(ctx.app.getHttpServer())
         .get('/usuarios/mi-credencial')
