@@ -1,3 +1,4 @@
+import { MfaGuard } from '../auth/mfa/guards/mfa.guard';
 import { ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
@@ -222,6 +223,8 @@ describe('HTTP Security & Rate Limiting', () => {
       .overrideGuard(JwtAuthGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(MfaGuard)
       .useValue({ canActivate: () => true })
       .compile();
 

@@ -6,6 +6,24 @@ describe('env.validation', () => {
     JWT_SECRET: 'super-secret-jwt-key-123456',
   };
 
+  const validMfaKey = Buffer.alloc(32, 7).toString('base64');
+
+  it('debe exigir MFA_ENCRYPTION_KEY de 32 bytes en producción', () => {
+    const prodEnv = {
+      ...baseEnv,
+      NODE_ENV: 'production',
+      RECAPTCHA_SECRET_KEY: 'prod-recaptcha-secret-key',
+    };
+
+    expect(() => validate(prodEnv)).toThrow(/MFA_ENCRYPTION_KEY/);
+    expect(() => validate({ ...prodEnv, MFA_ENCRYPTION_KEY: 'corta' })).toThrow(
+      /MFA_ENCRYPTION_KEY/,
+    );
+    expect(
+      validate({ ...prodEnv, MFA_ENCRYPTION_KEY: validMfaKey }).MFA_ENFORCED,
+    ).toBe(false);
+  });
+
   it('debe fallar en NODE_ENV=production si RECAPTCHA_SECRET_KEY falta o está vacía', () => {
     expect(() =>
       validate({
@@ -28,6 +46,7 @@ describe('env.validation', () => {
       ...baseEnv,
       NODE_ENV: 'production',
       RECAPTCHA_SECRET_KEY: 'prod-recaptcha-secret-key',
+      MFA_ENCRYPTION_KEY: validMfaKey,
     });
 
     expect(env.RECAPTCHA_SECRET_KEY).toBe('prod-recaptcha-secret-key');

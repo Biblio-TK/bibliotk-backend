@@ -60,6 +60,21 @@ $ npm run test:e2e
 $ npm run test:cov
 ```
 
+## Autenticación Multifactor (MFA / TOTP)
+
+El personal (`ADMIN` y `BIBLIOTECARIO`) utiliza un segundo factor TOTP y verificación *step-up* (`X-MFA-Proof`) en acciones delicadas.
+
+Variables de entorno relevantes (ver [`.env.example`](.env.example)):
+- `MFA_ENFORCED`: `true` exige MFA en el login a todo el personal; `false` lo exige solo a quienes ya lo habilitaron.
+- `MFA_ENCRYPTION_KEY`: clave de 32 bytes en base64 (`openssl rand -base64 32`) para cifrar secretos TOTP con AES-256-GCM. **Obligatoria en producción.**
+- `MFA_ISSUER` (default `Biblio-TK`), `MFA_STEPUP_TTL_SECONDS` (default `300`), `MFA_MAX_ATTEMPTS` (default `5`), `MFA_LOCK_MINUTES` (default `15`).
+
+Recuperación de último recurso en servidor (si un administrador pierde su autenticador y códigos de respaldo):
+
+```bash
+npm run mfa:reset -- <matricula|email>
+```
+
 ## Deployment
 
 When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.

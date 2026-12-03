@@ -1,3 +1,5 @@
+import { MfaGuard } from '../../auth/mfa/guards/mfa.guard';
+import { MfaService } from '../../auth/mfa/mfa.service';
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -51,7 +53,10 @@ describe('BooksController', () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [BooksController],
       providers: [{ provide: BooksService, useValue: booksService }],
-    }).compile();
+    })
+      .overrideGuard(MfaGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     controller = module.get<BooksController>(BooksController);
   });
@@ -328,6 +333,13 @@ describe('BooksController', () => {
           JwtStrategy,
           JwtAuthGuard,
           RolesGuard,
+          MfaGuard,
+          {
+            provide: MfaService,
+            useValue: {
+              consumirPruebaStepUp: jest.fn().mockResolvedValue(undefined),
+            },
+          },
           { provide: BooksService, useValue: httpBooksService },
           {
             provide: ConfigService,

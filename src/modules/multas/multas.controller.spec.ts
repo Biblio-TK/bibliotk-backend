@@ -1,3 +1,5 @@
+import { MfaGuard } from '../../auth/mfa/guards/mfa.guard';
+import { MfaService } from '../../auth/mfa/mfa.service';
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtModule, JwtService } from '@nestjs/jwt';
@@ -150,6 +152,13 @@ describe('MultasController (Anti-spoofing de operador)', () => {
         JwtStrategy,
         JwtAuthGuard,
         RolesGuard,
+        MfaGuard,
+        {
+          provide: MfaService,
+          useValue: {
+            consumirPruebaStepUp: jest.fn().mockResolvedValue(undefined),
+          },
+        },
         {
           provide: MultasRepository,
           useValue: {

@@ -15,3 +15,4 @@ export {
   type TipoOperacionSyncOffline,
 } from './schema/circulacion.schema';
 export * from './schema/multas-auditoria.schema';
+export * from './schema/mfa.schema';

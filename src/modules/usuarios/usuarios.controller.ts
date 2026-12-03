@@ -35,6 +35,8 @@ import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
+import { MfaGuard } from '../../auth/mfa/guards/mfa.guard';
+import { RequireMfa } from '../../auth/mfa/decorators/require-mfa.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
@@ -306,7 +308,8 @@ export class UsuariosController {
    * Crea una nueva cuenta de personal (ADMIN o BIBLIOTECARIO).
    */
   @Post('personal')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RequireMfa('PERSONAL_CREAR')
+  @UseGuards(JwtAuthGuard, RolesGuard, MfaGuard)
   @Roles('ADMIN')
   @HttpCode(HttpStatus.CREATED)
   @ApiBearerAuth()
@@ -348,7 +351,8 @@ export class UsuariosController {
    * Actualiza los datos, rol o estado de una cuenta de personal (exclusivo ADMIN).
    */
   @Patch('personal/:id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RequireMfa('PERSONAL_EDITAR')
+  @UseGuards(JwtAuthGuard, RolesGuard, MfaGuard)
   @Roles('ADMIN')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -397,7 +401,8 @@ export class UsuariosController {
    * Aplica la baja lógica de una cuenta de personal (exclusivo ADMIN).
    */
   @Delete('personal/:id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RequireMfa('PERSONAL_BAJA')
+  @UseGuards(JwtAuthGuard, RolesGuard, MfaGuard)
   @Roles('ADMIN')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -440,7 +445,8 @@ export class UsuariosController {
    * Aprueba, rechaza o suspende la cuenta de un usuario.
    */
   @Patch(':id/dictaminar')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RequireMfa('USUARIO_DICTAMINAR')
+  @UseGuards(JwtAuthGuard, RolesGuard, MfaGuard)
   @Roles(...ROLES_GESTION_PADRON)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -595,7 +601,8 @@ export class UsuariosController {
    * Revoca la credencial vigente y emite un nuevo código QR.
    */
   @Post(':id/credencial/regenerar')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RequireMfa('USUARIO_CREDENCIAL_REGENERAR')
+  @UseGuards(JwtAuthGuard, RolesGuard, MfaGuard)
   @Roles(...ROLES_GESTION_PADRON)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -631,7 +638,8 @@ export class UsuariosController {
    * Aplica la baja lógica de un alumno y deshabilita su credencial QR.
    */
   @Delete(':id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
+  @RequireMfa('USUARIO_BAJA')
+  @UseGuards(JwtAuthGuard, RolesGuard, MfaGuard)
   @Roles(...ROLES_GESTION_PADRON)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()

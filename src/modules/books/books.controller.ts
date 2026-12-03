@@ -27,6 +27,8 @@ import {
 import type { Request } from 'express';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
+import { MfaGuard } from '../../auth/mfa/guards/mfa.guard';
+import { RequireMfa } from '../../auth/mfa/decorators/require-mfa.decorator';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
@@ -54,7 +56,7 @@ const ROLES_GESTION_INVENTARIO = ['ADMIN', 'BIBLIOTECARIO'] as const;
 
 @ApiTags('Libros')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(JwtAuthGuard, RolesGuard, MfaGuard)
 @Roles(...ROLES_GESTION_INVENTARIO)
 @Controller('libros')
 export class BooksController {
@@ -162,6 +164,7 @@ export class BooksController {
    * Actualiza el estado, ubicación o condición física de un ejemplar específico.
    */
   @Patch('ejemplares/:id/estado')
+  @RequireMfa('EJEMPLAR_ESTADO')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     operationId: 'updateBookCopyStatus',
@@ -278,6 +281,7 @@ export class BooksController {
    * Da de baja lógica un libro marcando sus ejemplares como BAJA si ninguno está prestado.
    */
   @Delete(':id')
+  @RequireMfa('LIBRO_BAJA')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     operationId: 'retireBook',

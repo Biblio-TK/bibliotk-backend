@@ -18,6 +18,8 @@ import { UsersRepository } from '../users/users.repository';
 import { LoginResponseDto } from './dto/login-response.dto';
 import { LoginDto } from './dto/login.dto';
 import { UserProfileDto } from './dto/user-profile.dto';
+import type { MfaVerificarDto } from './mfa/dto/mfa-codigo.dto';
+import { MfaService } from './mfa/mfa.service';
 import type { JwtPayload } from './interfaces/jwt-payload.interface';
 
 export interface RequestMetadata {
@@ -32,6 +34,7 @@ export class AuthService {
     private readonly logsRepository: LogsRepository,
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService<Env, true>,
+    private readonly mfaService: MfaService,
   ) {}
 
   async login(
@@ -96,6 +99,61 @@ export class AuthService {
       throw new ForbiddenException(this.buildAccountStatusMessage(user));
     }
 
+    const challenge = await this.mfaService.resolverDesafioLogin(user);
+    if (challenge.tipo === 'MFA_REQUERIDO') {
+      return {
+        mfaRequired: true,
+        mfaToken: challenge.mfaToken,
+        tokenType: 'Bearer',
+        expiresIn: 300,
+      };
+    }
+    if (challenge.tipo === 'ENROLAMIENTO_REQUERIDO') {
+      return {
+        mfaSetupRequired: true,
+        mfaToken: challenge.mfaToken,
+        tokenType: 'Bearer',
+        expiresIn: 300,
+      };
+    }
+
+    return this.completeLogin(user, ['pwd'], meta);
+  }
+
+  /** Completa el login con un segundo factor (TOTP o código de respaldo). */
+  async loginWithMfa(
+    userId: string,
+    dto: MfaVerificarDto,
+    meta: RequestMetadata = {},
+  ): Promise<LoginResponseDto> {
+    const { usuario } = await this.mfaService.verificarSegundoFactor(
+      userId,
+      dto,
+      meta,
+    );
+    return this.completeLogin(usuario, ['pwd', 'otp'], meta);
+  }
+
+  /** Activa el MFA del usuario y emite un access token completo. */
+  async activateMfa(
+    userId: string,
+    codigo: string,
+    meta: RequestMetadata = {},
+  ): Promise<LoginResponseDto & { codigosRespaldo: string[] }> {
+    const { usuario, codigosRespaldo } = await this.mfaService.activar(
+      userId,
+      codigo,
+      meta,
+    );
+    const login = await this.completeLogin(usuario, ['pwd', 'otp'], meta);
+    return { ...login, codigosRespaldo };
+  }
+
+  private async completeLogin(
+    user: UsuarioRecord,
+    amr: string[],
+    meta: RequestMetadata,
+  ): Promise<LoginResponseDto> {
     const lastAccess = await this.usersRepository.updateLastAccess(user.id);
     const updatedUser: UsuarioRecord = {
       ...user,
@@ -107,6 +165,8 @@ export class AuthService {
       email: user.email,
       matricula: user.matriculaOIdentificador,
       rol: user.rol,
+      scope: 'access',
+      amr,
     };
 
     const accessToken = await this.jwtService.signAsync(payload);
@@ -122,7 +182,7 @@ export class AuthService {
       accion: 'LOGIN_EXITOSO',
       entidadAfectada: 'usuarios',
       entidadId: user.id,
-      detallesAdicionales: `Inicio de sesión exitoso (${user.rol}).`,
+      detallesAdicionales: `Inicio de sesión exitoso (${user.rol}${amr.includes('otp') ? ', MFA' : ''}).`,
       direccionIp: meta.ip ?? null,
       userAgent: meta.userAgent ?? null,
     });

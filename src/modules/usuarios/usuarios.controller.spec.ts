@@ -1,3 +1,5 @@
+import { MfaGuard } from '../../auth/mfa/guards/mfa.guard';
+import { MfaService } from '../../auth/mfa/mfa.service';
 import {
   ForbiddenException,
   type INestApplication,
@@ -98,7 +100,10 @@ describe('UsuariosController', () => {
           useValue: service,
         },
       ],
-    }).compile();
+    })
+      .overrideGuard(MfaGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     controller = module.get<UsuariosController>(UsuariosController);
   });
@@ -341,6 +346,13 @@ describe('UsuariosController', () => {
           JwtStrategy,
           JwtAuthGuard,
           RolesGuard,
+          MfaGuard,
+          {
+            provide: MfaService,
+            useValue: {
+              consumirPruebaStepUp: jest.fn().mockResolvedValue(undefined),
+            },
+          },
           {
             provide: UsuariosRepository,
             useValue: {
