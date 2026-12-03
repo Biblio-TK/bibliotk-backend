@@ -157,4 +157,19 @@ export class CrearSolicitudUsuarioDto {
       'Debe aceptar el aviso de privacidad y el consentimiento para el uso de su fotografía y datos personales.',
   })
   aceptaTerminos!: boolean;
+
+  /**
+   * Token de verificación anti-bot generado por Google reCAPTCHA en el cliente.
+   * @example '03AFcWeA7-token-ejemplo-recaptcha'
+   */
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString({
+    message: 'El token de verificación reCAPTCHA debe ser una cadena de texto.',
+  })
+  @IsNotEmpty({
+    message: 'Debe completar la verificación anti-bot (reCAPTCHA).',
+  })
+  recaptchaToken!: string;
 }

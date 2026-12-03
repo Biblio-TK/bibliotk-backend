@@ -1057,7 +1057,7 @@
     },
     "/usuarios/solicitud": {
       "post": {
-        "description": "Crea una nueva cuenta de lector en estado PENDIENTE verificando que la matrícula y el correo no estén duplicados.",
+        "description": "Verifica el token anti-bot de Google reCAPTCHA y crea una nueva cuenta de lector en estado PENDIENTE comprobando que la matrícula y el correo no estén duplicados.",
         "operationId": "crearSolicitudUsuario",
         "parameters": [],
         "requestBody": {
@@ -1082,7 +1082,10 @@
             }
           },
           "400": {
-            "description": "Datos de entrada inválidos."
+            "description": "Datos de entrada inválidos o token reCAPTCHA ausente/vacío."
+          },
+          "403": {
+            "description": "Verificación anti-bot (reCAPTCHA) rechazada, expirada o no disponible."
           },
           "409": {
             "description": "La matrícula o el correo electrónico ya están registrados."
@@ -5561,6 +5564,11 @@
             "type": "boolean",
             "description": "Conformidad explícita del solicitante autorizando la integración de su fotografía en la credencial digital y controles de acceso (Sección 16.5).",
             "example": true
+          },
+          "recaptchaToken": {
+            "type": "string",
+            "description": "Token de verificación anti-bot generado por Google reCAPTCHA en el cliente.",
+            "example": "03AFcWeA7-token-ejemplo-recaptcha"
           }
         },
         "required": [
@@ -5569,7 +5577,8 @@
           "apellidos",
           "email",
           "password",
-          "aceptaTerminos"
+          "aceptaTerminos",
+          "recaptchaToken"
         ]
       },
       "UsuarioPublicoDto": {
