@@ -9,6 +9,7 @@ import type { MiCredencialDigitalResponseDto } from '../src/modules/circulacion/
 import type { PaginatedMultasResponseDto } from '../src/modules/multas/dto/filtro-multas.dto';
 import type {
   PrestamoDetalladoDto,
+  PreviewEjemplarPrestamoDto,
   ResultadoDevolucionDto,
 } from '../src/modules/prestamos/dto/prestamos-response.dto';
 import type {
@@ -100,6 +101,9 @@ describe('Flujos Críticos y RBAC (e2e)', () => {
         .get('/libros/inventario')
         .expect(401);
       await request(ctx.app.getHttpServer()).get('/prestamos').expect(401);
+      await request(ctx.app.getHttpServer())
+        .get('/prestamos/preview-ejemplar?codigo=BTK-TEST')
+        .expect(401);
       await request(ctx.app.getHttpServer()).get('/auditoria/logs').expect(401);
     });
 
@@ -429,6 +433,46 @@ describe('Flujos Críticos y RBAC (e2e)', () => {
   });
 
   describe('4. Préstamo, devolución con daño y generación de multa', () => {
+    it('debe permitir al LECTOR previsualizar un ejemplar disponible por código o ISBN sin exponer datos administrativos', async () => {
+      const previewByCodigoRes = await request(ctx.app.getHttpServer())
+        .get(
+          `/prestamos/preview-ejemplar?codigo=${encodeURIComponent(ejemplarIsbnCodigoInventario)}`,
+        )
+        .set('Authorization', `Bearer ${solicitudUsuarioToken}`)
+        .expect(200);
+
+      const previewBody = previewByCodigoRes.body as PreviewEjemplarPrestamoDto;
+      expect(previewBody.codigoInventario).toBe(ejemplarIsbnCodigoInventario);
+      expect(previewBody.estado).toBe('DISPONIBLE');
+      expect(previewBody.disponibleParaPrestamo).toBe(true);
+      expect(previewBody.libroId).toBeTruthy();
+      expect(previewBody.titulo).toBeTruthy();
+      expect(Array.isArray(previewBody.autores)).toBe(true);
+      expect(previewBody.autores.length).toBeGreaterThanOrEqual(1);
+      expect(previewBody.portadaUrl).toBeTruthy();
+      expect(previewBody.signaturaTopografica).toBeTruthy();
+
+      const rawPreview = previewByCodigoRes.body as Record<string, unknown>;
+      expect(rawPreview['costoEstimado']).toBeUndefined();
+      expect(rawPreview['donadorOProveedor']).toBeUndefined();
+      expect(rawPreview['observacionesCondicion']).toBeUndefined();
+
+      const previewByIsbnRes = await request(ctx.app.getHttpServer())
+        .get(
+          `/prestamos/preview-ejemplar?codigo=${encodeURIComponent(testIsbn)}`,
+        )
+        .set('Authorization', `Bearer ${solicitudUsuarioToken}`)
+        .expect(200);
+      expect(
+        (previewByIsbnRes.body as PreviewEjemplarPrestamoDto).codigoInventario,
+      ).toBe(ejemplarIsbnCodigoInventario);
+
+      await request(ctx.app.getHttpServer())
+        .get('/prestamos/preview-ejemplar?codigo=CODIGO-INEXISTENTE-E2E')
+        .set('Authorization', `Bearer ${solicitudUsuarioToken}`)
+        .expect(404);
+    });
+
     it('debe registrar préstamo, procesar devolución con daño/multa y reflejar el adeudo en /multas', async () => {
       const prestamoRes = await request(ctx.app.getHttpServer())
         .post('/prestamos')
@@ -446,6 +490,14 @@ describe('Flujos Críticos y RBAC (e2e)', () => {
 
       prestamoId = prestamoBody.id;
       cleanupTargets.prestamoIds.push(prestamoId);
+
+      // Con el único ejemplar en estado PRESTADO, la vista previa debe responder 409 Conflict
+      await request(ctx.app.getHttpServer())
+        .get(
+          `/prestamos/preview-ejemplar?codigo=${encodeURIComponent(ejemplarIsbnCodigoInventario)}`,
+        )
+        .set('Authorization', `Bearer ${solicitudUsuarioToken}`)
+        .expect(409);
 
       const devolucionRes = await request(ctx.app.getHttpServer())
         .post(`/prestamos/${prestamoId}/devolver`)

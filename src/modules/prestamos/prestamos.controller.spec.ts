@@ -1,10 +1,12 @@
 import { Test, type TestingModule } from '@nestjs/testing';
+import { ROLES_KEY } from '../../auth/decorators/roles.decorator';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
 import type {
   KpisCirculacionDto,
   PaginatedPrestamosResponseDto,
   PanelLectorPrestamosDto,
   PrestamoDetalladoDto,
+  PreviewEjemplarPrestamoDto,
   ResultadoDevolucionDto,
 } from './dto/prestamos-response.dto';
 import { PrestamosController } from './prestamos.controller';
@@ -19,6 +21,7 @@ describe('PrestamosController', () => {
       | 'obtenerPanelLector'
       | 'obtenerKpis'
       | 'listarPrestamos'
+      | 'previsualizarEjemplar'
       | 'obtenerPrestamoPorId'
       | 'registrarDevolucionPorId'
       | 'registrarDevolucionPorEjemplar'
@@ -77,6 +80,7 @@ describe('PrestamosController', () => {
       obtenerPanelLector: jest.fn(),
       obtenerKpis: jest.fn(),
       listarPrestamos: jest.fn(),
+      previsualizarEjemplar: jest.fn(),
       obtenerPrestamoPorId: jest.fn().mockResolvedValue(mockPrestamoDto),
       registrarDevolucionPorId: jest.fn(),
       registrarDevolucionPorEjemplar: jest.fn(),
@@ -217,6 +221,45 @@ describe('PrestamosController', () => {
     expect(await controller.obtenerKpis()).toEqual(mockKpis);
     expect(await controller.listarPrestamos({ page: 1, limit: 10 })).toEqual(
       mockPaginated,
+    );
+  });
+
+  it('debe delegar previsualizarEjemplar() en PrestamosService y permitir acceso a LECTOR', async () => {
+    const mockPreview: PreviewEjemplarPrestamoDto = {
+      ejemplarId: mockPrestamoDto.ejemplar.id,
+      libroId: mockPrestamoDto.ejemplar.libroId,
+      titulo: mockPrestamoDto.ejemplar.titulo,
+      autores: [mockPrestamoDto.ejemplar.autor],
+      isbn: mockPrestamoDto.ejemplar.isbn,
+      portadaUrl: mockPrestamoDto.ejemplar.portadaUrl,
+      codigoInventario: mockPrestamoDto.ejemplar.codigoInventario,
+      signaturaTopografica: mockPrestamoDto.ejemplar.signaturaTopografica,
+      pasillo: mockPrestamoDto.ejemplar.pasillo,
+      estante: mockPrestamoDto.ejemplar.estante,
+      nivelRepisa: null,
+      estado: 'DISPONIBLE',
+      disponibleParaPrestamo: true,
+    };
+    service.previsualizarEjemplar.mockResolvedValueOnce(mockPreview);
+
+    const result = await controller.previsualizarEjemplar({
+      codigo: mockPreview.codigoInventario,
+    });
+
+    expect(result).toEqual(mockPreview);
+    expect(service.previsualizarEjemplar).toHaveBeenCalledWith(
+      mockPreview.codigoInventario,
+    );
+
+    const rolesPermitidos = Reflect.getMetadata(
+      ROLES_KEY,
+      Object.getOwnPropertyDescriptor(
+        PrestamosController.prototype,
+        'previsualizarEjemplar',
+      )?.value as object,
+    ) as string[];
+    expect(rolesPermitidos).toEqual(
+      expect.arrayContaining(['ADMIN', 'BIBLIOTECARIO', 'LECTOR']),
     );
   });
 });

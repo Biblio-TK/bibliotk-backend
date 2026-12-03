@@ -52,6 +52,7 @@ export interface EjemplarResueltoPrestamo {
   ejemplar: EjemplarRecord;
   libro: LibroRecord;
   autor: string;
+  autores?: string[];
 }
 
 export interface EstadoCirculacionUsuario {
@@ -825,11 +826,17 @@ export class PrestamosRepository {
         ejemplar: ejemplares,
         libro: libros,
         autor: sql<string>`COALESCE((
-          SELECT STRING_AGG(a.nombre_completo, ', ')
+          SELECT STRING_AGG(a.nombre_completo, ', ' ORDER BY la.es_autor_principal DESC, a.nombre_completo ASC)
           FROM libros_autores la
           JOIN autores a ON a.id = la.autor_id
           WHERE la.libro_id = ${libros.id}
         ), 'Autor Desconocido')`,
+        autores: sql<string[]>`COALESCE((
+          SELECT ARRAY_AGG(a.nombre_completo ORDER BY la.es_autor_principal DESC, a.nombre_completo ASC)
+          FROM libros_autores la
+          JOIN autores a ON a.id = la.autor_id
+          WHERE la.libro_id = ${libros.id}
+        ), ARRAY[]::text[])`,
       })
       .from(ejemplares)
       .innerJoin(libros, eq(ejemplares.libroId, libros.id))
@@ -840,6 +847,11 @@ export class PrestamosRepository {
       return undefined;
     }
 
+    const autoresLista =
+      Array.isArray(row.autores) && row.autores.length > 0
+        ? row.autores
+        : [row.autor];
+
     return {
       ejemplar: row.ejemplar,
       libro: {
@@ -847,6 +859,7 @@ export class PrestamosRepository {
         portadaUrl: row.libro.portadaUrl ?? DEFAULT_BOOK_COVER_PLACEHOLDER,
       },
       autor: row.autor,
+      autores: autoresLista,
     };
   }
 

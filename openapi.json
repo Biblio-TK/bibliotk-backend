@@ -2236,6 +2236,58 @@
         ]
       }
     },
+    "/prestamos/preview-ejemplar": {
+      "get": {
+        "description": "Consulta la ficha pública de un libro y verifica la disponibilidad de un ejemplar a partir de su código de inventario (BTK-...) o ISBN antes de confirmar el autopréstamo, sin exponer datos administrativos.",
+        "operationId": "previsualizarEjemplarPrestamo",
+        "parameters": [
+          {
+            "name": "codigo",
+            "required": true,
+            "in": "query",
+            "description": "Código de inventario del ejemplar (ej. BTK-2026-CC0001), código ISBN-10/ISBN-13 o UUID del ejemplar físico.",
+            "schema": {
+              "maxLength": 64,
+              "example": "BTK-2026-CC0001",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Vista previa pública del ejemplar disponible para préstamo.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewEjemplarPrestamoDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "El parámetro codigo es obligatorio o tiene un formato inválido."
+          },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "404": {
+            "description": "No se encontró ningún ejemplar o libro con el código o ISBN proporcionado."
+          },
+          "409": {
+            "description": "El ejemplar o título existe pero no cuenta con copias disponibles para préstamo a domicilio (PRESTADO, SOLO_SALA, EN_REPARACION, EXTRAVIADO o BAJA)."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Previsualizar ejemplar por código o ISBN para autopréstamo",
+        "tags": [
+          "Prestamos"
+        ]
+      }
+    },
     "/prestamos/{id}": {
       "get": {
         "description": "Devuelve la información detallada del préstamo, lector y ejemplar para visualización o generación de comprobante digital.",
@@ -7116,6 +7168,106 @@
         "required": [
           "items",
           "meta"
+        ]
+      },
+      "PreviewEjemplarPrestamoDto": {
+        "type": "object",
+        "properties": {
+          "ejemplarId": {
+            "type": "string",
+            "description": "Identificador UUID del ejemplar físico disponible.",
+            "example": "660e8400-e29b-41d4-a716-446655440001"
+          },
+          "libroId": {
+            "type": "string",
+            "description": "Identificador UUID de la ficha bibliográfica (libro).",
+            "example": "770e8400-e29b-41d4-a716-446655440002"
+          },
+          "titulo": {
+            "type": "string",
+            "description": "Título de la obra bibliográfica.",
+            "example": "Clean Code: Manual de desarrollo ágil de software"
+          },
+          "autores": {
+            "description": "Lista de autores de la obra bibliográfica.",
+            "example": [
+              "Robert C. Martin"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "isbn": {
+            "type": "string",
+            "nullable": true,
+            "description": "Código ISBN-10 o ISBN-13 del libro, si cuenta con uno registrado.",
+            "example": "9780132350884"
+          },
+          "portadaUrl": {
+            "type": "string",
+            "description": "URL pública de la imagen de portada del libro.",
+            "example": "https://covers.openlibrary.org/b/isbn/9780132350884-L.jpg"
+          },
+          "codigoInventario": {
+            "type": "string",
+            "description": "Código de inventario único adherido al ejemplar físico disponible.",
+            "example": "BTK-2026-CC0001"
+          },
+          "signaturaTopografica": {
+            "type": "string",
+            "description": "Signatura topográfica del ejemplar.",
+            "example": "QA76.73.C153 M37"
+          },
+          "pasillo": {
+            "type": "string",
+            "description": "Pasillo físico de ubicación del ejemplar.",
+            "example": "Pasillo A-1"
+          },
+          "estante": {
+            "type": "string",
+            "description": "Estante o anaquel físico de ubicación del ejemplar.",
+            "example": "Estante 2"
+          },
+          "nivelRepisa": {
+            "type": "string",
+            "nullable": true,
+            "description": "Nivel de repisa donde se encuentra el ejemplar, si está especificado.",
+            "example": "Nivel 1"
+          },
+          "estado": {
+            "type": "string",
+            "description": "Estado operativo actual del ejemplar físico.",
+            "example": "DISPONIBLE",
+            "enum": [
+              "DISPONIBLE",
+              "PRESTADO",
+              "SOLO_SALA",
+              "EN_REPARACION",
+              "EXTRAVIADO",
+              "BAJA"
+            ]
+          },
+          "disponibleParaPrestamo": {
+            "type": "boolean",
+            "description": "Indica si el ejemplar está disponible para préstamo a domicilio / autopréstamo.",
+            "example": true
+          }
+        },
+        "required": [
+          "ejemplarId",
+          "libroId",
+          "titulo",
+          "autores",
+          "isbn",
+          "portadaUrl",
+          "codigoInventario",
+          "signaturaTopografica",
+          "pasillo",
+          "estante",
+          "nivelRepisa",
+          "estado",
+          "disponibleParaPrestamo"
         ]
       },
       "RegistrarDevolucionPorEjemplarDto": {

@@ -6,7 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
-import type { EstadoEjemplar } from '../../database/schema/books.schema';
+import {
+  DEFAULT_BOOK_COVER_PLACEHOLDER,
+  type EstadoEjemplar,
+} from '../../database/schema/books.schema';
 import type { MetadatosForensesRequest } from '../auditoria/utils/contexto-auditoria.util';
 import type { CrearPrestamoDto } from './dto/crear-prestamo.dto';
 import type { FiltroPrestamosDto } from './dto/filtro-prestamos.dto';
@@ -17,6 +20,7 @@ import type {
   PaginatedPrestamosResponseDto,
   PanelLectorPrestamosDto,
   PrestamoDetalladoDto,
+  PreviewEjemplarPrestamoDto,
   ResultadoDevolucionDto,
 } from './dto/prestamos-response.dto';
 import type {
@@ -515,6 +519,86 @@ export class PrestamosService {
 
   async obtenerKpis(): Promise<KpisCirculacionDto> {
     return this.prestamosRepository.findKpisCirculacion();
+  }
+
+  async previsualizarEjemplar(
+    codigo: string,
+  ): Promise<PreviewEjemplarPrestamoDto> {
+    const codigoNormalizado = codigo.trim();
+    if (!codigoNormalizado) {
+      throw new BadRequestException(
+        'Debe proporcionar un código de inventario o ISBN para consultar la vista previa.',
+      );
+    }
+
+    const ejemplarResuelto =
+      await this.prestamosRepository.findEjemplarByIdentifier(
+        codigoNormalizado,
+      );
+
+    if (!ejemplarResuelto) {
+      throw new NotFoundException(
+        'No se encontró ningún ejemplar o libro con el código de inventario o ISBN proporcionado.',
+      );
+    }
+
+    const { ejemplar, libro, autor, autores } = ejemplarResuelto;
+
+    if (ejemplar.estado !== 'DISPONIBLE') {
+      throw new ConflictException(
+        this.buildMensajeEjemplarNoDisponible(
+          ejemplar.codigoInventario,
+          ejemplar.estado,
+        ),
+      );
+    }
+
+    const autoresNormalizados =
+      autores && autores.length > 0
+        ? autores
+        : autor
+            .split(',')
+            .map((nombre) => nombre.trim())
+            .filter((nombre) => nombre.length > 0);
+
+    return {
+      ejemplarId: ejemplar.id,
+      libroId: libro.id,
+      titulo: libro.titulo,
+      autores:
+        autoresNormalizados.length > 0
+          ? autoresNormalizados
+          : ['Autor Desconocido'],
+      isbn: libro.isbn,
+      portadaUrl: libro.portadaUrl ?? DEFAULT_BOOK_COVER_PLACEHOLDER,
+      codigoInventario: ejemplar.codigoInventario,
+      signaturaTopografica: ejemplar.signaturaTopografica,
+      pasillo: ejemplar.pasillo,
+      estante: ejemplar.estante,
+      nivelRepisa: ejemplar.nivelRepisa,
+      estado: ejemplar.estado,
+      disponibleParaPrestamo: true,
+    };
+  }
+
+  private buildMensajeEjemplarNoDisponible(
+    codigoInventario: string,
+    estado: EstadoEjemplar,
+  ): string {
+    switch (estado) {
+      case 'PRESTADO':
+        return `El ejemplar "${codigoInventario}" se encuentra actualmente prestado y no está disponible para autopréstamo.`;
+      case 'SOLO_SALA':
+        return `El ejemplar "${codigoInventario}" es únicamente de consulta en sala (SOLO_SALA) y no está disponible para préstamo a domicilio.`;
+      case 'EN_REPARACION':
+        return `El ejemplar "${codigoInventario}" se encuentra en reparación (EN_REPARACION) y no está disponible para préstamo.`;
+      case 'EXTRAVIADO':
+        return `El ejemplar "${codigoInventario}" está reportado como extraviado (EXTRAVIADO) y no está disponible para préstamo.`;
+      case 'BAJA':
+        return `El ejemplar "${codigoInventario}" fue dado de baja del inventario (BAJA) y no está disponible para préstamo.`;
+      default:
+        return `El ejemplar "${codigoInventario}" no se encuentra disponible para préstamo a domicilio (estado actual: ${estado}).`;
+    }
   }
 
   async obtenerPrestamoPorId(
