@@ -169,6 +169,53 @@ describe('BooksService', () => {
         metadata: null,
       });
     });
+
+    it('debe encontrar en LOCAL_DB un libro registrado como ISBN-13 al consultar su equivalente ISBN-10', async () => {
+      booksRepository.findByIsbn
+        .mockResolvedValueOnce(undefined)
+        .mockResolvedValueOnce(mockBookRecord);
+
+      const result = await service.lookupByIsbn('0-13-235088-2');
+
+      expect(booksRepository.findByIsbn).toHaveBeenNthCalledWith(
+        1,
+        '0132350882',
+      );
+      expect(booksRepository.findByIsbn).toHaveBeenNthCalledWith(
+        2,
+        '9780132350884',
+      );
+      expect(isbnMetadataProvider.fetchByIsbn).not.toHaveBeenCalled();
+      expect(result.found).toBe(true);
+      expect(result.source).toBe('LOCAL_DB');
+      expect(result.existingBookId).toBe(mockBookRecord.id);
+    });
+
+    it('debe retornar source CROSSREF cuando los metadatos provienen del proveedor auxiliar', async () => {
+      booksRepository.findByIsbn.mockResolvedValue(undefined);
+      isbnMetadataProvider.fetchByIsbn.mockResolvedValue({
+        source: 'CROSSREF',
+        metadata: {
+          isbn: '9780132350884',
+          titulo: 'Clean Code',
+          subtitulo: null,
+          autor: 'Robert C. Martin',
+          editorial: 'Prentice Hall',
+          categoria: 'Software Engineering',
+          anioPublicacion: 2008,
+          idioma: 'en',
+          numeroPaginas: null,
+          descripcion: 'Resumen académico',
+          portadaUrl: null,
+        },
+      });
+
+      const result = await service.lookupByIsbn('9780132350884');
+
+      expect(result.found).toBe(true);
+      expect(result.source).toBe('CROSSREF');
+      expect(result.existingBookId).toBeNull();
+    });
   });
 
   describe('createInventoryBatch', () => {

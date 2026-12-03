@@ -18,6 +18,10 @@ export const envSchema = z
       .string()
       .url()
       .default('https://openlibrary.org/api/books'),
+    CROSSREF_API_URL: z
+      .string()
+      .url()
+      .default('https://api.crossref.org/works'),
     EXTERNAL_API_TIMEOUT_MS: z.coerce.number().int().positive().default(4000),
     /**
      * Clave secreta de servidor de Google reCAPTCHA para verificar tokens en `siteverify`.

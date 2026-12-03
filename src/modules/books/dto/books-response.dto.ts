@@ -94,7 +94,7 @@ export class IsbnLookupResponseDto implements IsbnLookupResult {
   found!: boolean;
 
   /**
-   * Origen de los metadatos encontrados ('LOCAL_DB', 'GOOGLE_BOOKS', 'OPEN_LIBRARY' o 'NONE').
+   * Origen de los metadatos encontrados ('LOCAL_DB', 'GOOGLE_BOOKS', 'OPEN_LIBRARY', 'CROSSREF' o 'NONE').
    * @example 'GOOGLE_BOOKS'
    */
   source!: IsbnMetadataSource;
