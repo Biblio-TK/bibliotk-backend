@@ -198,6 +198,46 @@ describe('Flujos Críticos y RBAC (e2e)', () => {
           recaptchaToken: 'e2e-recaptcha-token',
         })
         .expect(400);
+
+      await request(ctx.app.getHttpServer())
+        .post('/usuarios/solicitud')
+        .set('X-Forwarded-For', buildClientIpHeader(13))
+        .send({
+          matriculaOIdentificador: `SOL-${runSuffix}`,
+          nombre: 'Lucía',
+          apellidos: 'Hernández E2E',
+          email: `e2e.solicitud.${runSuffix}@bibliotk.test`,
+          password: 'password123',
+          aceptaTerminos: true,
+          recaptchaToken: 'e2e-recaptcha-token',
+        })
+        .expect(400);
+
+      await request(ctx.app.getHttpServer())
+        .post('/usuarios')
+        .set('Authorization', `Bearer ${bibliotecarioToken}`)
+        .send({
+          matriculaOIdentificador: `ALUM-${runSuffix}`,
+          nombre: 'Alumno',
+          apellidos: 'Prueba E2E',
+          email: `e2e.alumno.invalido.${runSuffix}@bibliotk.test`,
+        })
+        .expect(400);
+
+      await request(ctx.app.getHttpServer())
+        .post('/usuarios')
+        .set('Authorization', `Bearer ${bibliotecarioToken}`)
+        .send({
+          matriculaOIdentificador: `ALUM-${runSuffix}`,
+          nombre: 'Alumno',
+          apellidos: 'Prueba E2E',
+          email: `e2e.alumno.invalido.${runSuffix}@bibliotk.test`,
+          password: 'AlumnoPass#2026',
+          limiteLibros: 11,
+          diasPrestamo: 31,
+          fechaExpiracionCredencial: '2020-01-01T00:00:00.000Z',
+        })
+        .expect(400);
     });
 
     it('debe registrar solicitud PENDIENTE con aceptaTerminos=true, dictaminar a ACTIVO y emitir credencial QR', async () => {
@@ -233,6 +273,16 @@ describe('Flujos Críticos y RBAC (e2e)', () => {
         .set('Authorization', `Bearer ${lectorToken}`)
         .send({ nuevoEstado: 'ACTIVO' })
         .expect(403);
+
+      // BIBLIOTECARIO no puede dictaminar con fecha de expiración pasada
+      await request(ctx.app.getHttpServer())
+        .patch(`/usuarios/${solicitudUsuarioId}/dictaminar`)
+        .set('Authorization', `Bearer ${bibliotecarioToken}`)
+        .send({
+          nuevoEstado: 'ACTIVO',
+          fechaExpiracionCredencial: '2020-01-01T00:00:00.000Z',
+        })
+        .expect(400);
 
       // BIBLIOTECARIO dictamina cuenta a ACTIVO y emite QR
       const dictamenRes = await request(ctx.app.getHttpServer())

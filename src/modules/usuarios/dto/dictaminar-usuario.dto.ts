@@ -10,6 +10,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import type { EstadoCuenta } from '../../../database/schema/usuarios.schema';
+import { IsFutureIsoDate } from './usuario-validators.decorator';
 
 export const ESTADOS_DICTAMEN = ['ACTIVO', 'RECHAZADO', 'SUSPENDIDO'] as const;
 export type EstadoDictamen = Extract<
@@ -84,8 +85,8 @@ export class DictaminarUsuarioDto {
   motivoRechazoOSuspension?: string | null;
 
   /**
-   * Fecha límite opcional de vigencia para la credencial digital QR en formato ISO 8601 (aplicable al aprobar a 'ACTIVO').
-   * @example '2027-06-30T23:59:59.000Z'
+   * Fecha límite opcional de vigencia futura para la credencial digital QR en formato ISO 8601 (aplicable al aprobar a 'ACTIVO').
+   * @example '2028-12-31T23:59:59.000Z'
    */
   @IsOptional()
   @IsISO8601(
@@ -95,5 +96,6 @@ export class DictaminarUsuarioDto {
         'La fecha de expiración de la credencial debe tener un formato de fecha ISO 8601 válido.',
     },
   )
+  @IsFutureIsoDate()
   fechaExpiracionCredencial?: string | null;
 }

@@ -45,6 +45,14 @@ import type {
   FiltroPersonalDto,
   PaginatedPersonalResponseDto,
 } from './dto/personal.dto';
+import {
+  isStrongPassword,
+  MAX_DIAS_PRESTAMO,
+  MAX_LIMITE_LIBROS,
+  MIN_DIAS_PRESTAMO,
+  MIN_LIMITE_LIBROS,
+  STRONG_PASSWORD_MESSAGE,
+} from './dto/usuario-validators.decorator';
 import { RecaptchaService } from './recaptcha.service';
 import { UsuariosRepository } from './repositories/usuarios.repository';
 
@@ -141,6 +149,8 @@ export class UsuariosService {
       meta?.direccionIp ?? null,
     );
 
+    const passwordValida = this.assertStrongPassword(dto.password);
+
     const normalizedEmail = dto.email.trim().toLowerCase();
     const normalizedMatricula = dto.matriculaOIdentificador
       .trim()
@@ -162,7 +172,7 @@ export class UsuariosService {
       );
     }
 
-    const passwordHash = await bcrypt.hash(dto.password, BCRYPT_SALT_ROUNDS);
+    const passwordHash = await bcrypt.hash(passwordValida, BCRYPT_SALT_ROUNDS);
 
     try {
       const createdUser = await this.usuariosRepository.createSolicitud(
@@ -261,6 +271,9 @@ export class UsuariosService {
     actor: AuthenticatedUser,
     meta?: MetadatosForensesRequest,
   ): Promise<ExpedienteCredencialQrDto> {
+    const passwordPlano = this.assertStrongPassword(dto.password);
+    this.assertLimitesPrestamo(dto.limiteLibros, dto.diasPrestamo);
+
     const normalizedEmail = dto.email.trim().toLowerCase();
     const normalizedMatricula = dto.matriculaOIdentificador
       .trim()
@@ -282,10 +295,6 @@ export class UsuariosService {
       );
     }
 
-    const passwordPlano =
-      dto.password && dto.password.length > 0
-        ? dto.password
-        : normalizedMatricula;
     const passwordHash = await bcrypt.hash(passwordPlano, BCRYPT_SALT_ROUNDS);
     const fechaExpiracionCredencial = this.parseFechaExpiracion(
       dto.fechaExpiracionCredencial,
@@ -354,6 +363,8 @@ export class UsuariosService {
       );
     }
 
+    this.assertLimitesPrestamo(dto.limiteLibros, dto.diasPrestamo);
+
     const cambios: Partial<NuevoUsuarioRecord> = {};
 
     if (dto.matriculaOIdentificador !== undefined) {
@@ -399,8 +410,9 @@ export class UsuariosService {
     }
 
     if (dto.password !== undefined) {
+      const passwordValida = this.assertStrongPassword(dto.password);
       cambios.passwordHash = await bcrypt.hash(
-        dto.password,
+        passwordValida,
         BCRYPT_SALT_ROUNDS,
       );
     }
@@ -567,21 +579,9 @@ export class UsuariosService {
       );
     }
 
-    let fechaExpiracionCredencial: Date | null = null;
-    if (dto.fechaExpiracionCredencial) {
-      const parsedDate = new Date(dto.fechaExpiracionCredencial);
-      if (Number.isNaN(parsedDate.getTime())) {
-        throw new BadRequestException(
-          'La fecha de expiración de la credencial proporcionada no es válida.',
-        );
-      }
-      if (parsedDate.getTime() <= Date.now()) {
-        throw new BadRequestException(
-          'La fecha de expiración de la credencial debe ser posterior a la fecha actual.',
-        );
-      }
-      fechaExpiracionCredencial = parsedDate;
-    }
+    const fechaExpiracionCredencial = this.parseFechaExpiracion(
+      dto.fechaExpiracionCredencial,
+    );
 
     const qrTokenHash =
       dto.nuevoEstado === 'ACTIVO'
@@ -795,6 +795,8 @@ export class UsuariosService {
       );
     }
 
+    const passwordValida = this.assertStrongPassword(dto.password);
+
     const normalizedEmail = dto.email.trim().toLowerCase();
     const normalizedMatricula = dto.matriculaOIdentificador
       .trim()
@@ -817,7 +819,7 @@ export class UsuariosService {
       );
     }
 
-    const passwordHash = await bcrypt.hash(dto.password, BCRYPT_SALT_ROUNDS);
+    const passwordHash = await bcrypt.hash(passwordValida, BCRYPT_SALT_ROUNDS);
 
     try {
       const creado = await this.usuariosRepository.crearPersonalEnTransaccion({
@@ -924,8 +926,9 @@ export class UsuariosService {
       cambios.apellidos = dto.apellidos.trim();
     }
     if (dto.password !== undefined) {
+      const passwordValida = this.assertStrongPassword(dto.password);
       cambios.passwordHash = await bcrypt.hash(
-        dto.password,
+        passwordValida,
         BCRYPT_SALT_ROUNDS,
       );
     }
@@ -1033,6 +1036,45 @@ export class UsuariosService {
     );
 
     return this.toUsuarioPublico(actualizado);
+  }
+
+  private assertStrongPassword(password: unknown): string {
+    if (typeof password !== 'string' || password.length === 0) {
+      throw new BadRequestException('La contraseña es obligatoria.');
+    }
+
+    if (!isStrongPassword(password)) {
+      throw new BadRequestException(STRONG_PASSWORD_MESSAGE);
+    }
+
+    return password;
+  }
+
+  private assertLimitesPrestamo(
+    limiteLibros?: number,
+    diasPrestamo?: number,
+  ): void {
+    if (
+      limiteLibros !== undefined &&
+      (!Number.isInteger(limiteLibros) ||
+        limiteLibros < MIN_LIMITE_LIBROS ||
+        limiteLibros > MAX_LIMITE_LIBROS)
+    ) {
+      throw new BadRequestException(
+        `El límite de libros debe ser un entero entre ${MIN_LIMITE_LIBROS} y ${MAX_LIMITE_LIBROS}.`,
+      );
+    }
+
+    if (
+      diasPrestamo !== undefined &&
+      (!Number.isInteger(diasPrestamo) ||
+        diasPrestamo < MIN_DIAS_PRESTAMO ||
+        diasPrestamo > MAX_DIAS_PRESTAMO)
+    ) {
+      throw new BadRequestException(
+        `Los días de préstamo deben ser un entero entre ${MIN_DIAS_PRESTAMO} y ${MAX_DIAS_PRESTAMO}.`,
+      );
+    }
   }
 
   private parseFechaExpiracion(value?: string | null): Date | null {

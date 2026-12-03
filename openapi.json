@@ -5534,7 +5534,7 @@
           },
           "password": {
             "type": "string",
-            "description": "Contraseña de acceso en texto plano (se almacena encriptada mediante bcrypt).",
+            "description": "Contraseña de acceso en texto plano (se almacena encriptada mediante bcrypt; mínimo 8 caracteres, 1 mayúscula, 1 minúscula, 1 número y 1 carácter especial).",
             "example": "BiblioTK#2026",
             "minLength": 8,
             "maxLength": 72
@@ -6087,10 +6087,10 @@
           },
           "password": {
             "type": "string",
-            "description": "Contraseña de acceso en texto plano (opcional). Si se omite, se utiliza la matrícula como contraseña por defecto.",
+            "description": "Contraseña de acceso en texto plano (obligatoria; mínimo 8 caracteres, 1 mayúscula, 1 minúscula, 1 número y 1 carácter especial).",
             "example": "AlumnoPass2026!",
-            "minLength": 6,
-            "maxLength": 100
+            "minLength": 8,
+            "maxLength": 72
           },
           "telefono": {
             "type": "string",
@@ -6115,28 +6115,31 @@
           },
           "limiteLibros": {
             "type": "number",
-            "description": "Cantidad máxima de libros permitidos en préstamo simultáneo.",
+            "description": "Cantidad máxima de libros permitidos en préstamo simultáneo (entre 0 y 10).",
             "example": 3,
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 10
           },
           "diasPrestamo": {
             "type": "number",
-            "description": "Plazo máximo en días autorizado para préstamos del alumno.",
+            "description": "Plazo máximo en días autorizado para préstamos del alumno (entre 1 y 30).",
             "example": 14,
-            "minimum": 1
+            "minimum": 1,
+            "maximum": 30
           },
           "fechaExpiracionCredencial": {
             "type": "string",
             "nullable": true,
-            "description": "Fecha límite de vigencia de la credencial digital QR en formato ISO 8601 (opcional).",
-            "example": "2026-12-31T23:59:59.000Z"
+            "description": "Fecha límite de vigencia futura para la credencial digital QR en formato ISO 8601 (opcional).",
+            "example": "2028-12-31T23:59:59.000Z"
           }
         },
         "required": [
           "matriculaOIdentificador",
           "nombre",
           "apellidos",
-          "email"
+          "email",
+          "password"
         ]
       },
       "ExpedienteCredencialQrDto": {
@@ -6221,10 +6224,10 @@
           },
           "password": {
             "type": "string",
-            "description": "Contraseña de acceso inicial del personal.",
+            "description": "Contraseña de acceso inicial del personal (mínimo 8 caracteres, 1 mayúscula, 1 minúscula, 1 número y 1 carácter especial).",
             "example": "BiblioStaff#2026",
-            "minLength": 6,
-            "maxLength": 100
+            "minLength": 8,
+            "maxLength": 72
           },
           "rol": {
             "type": "string",
@@ -6298,10 +6301,10 @@
           },
           "password": {
             "type": "string",
-            "description": "Nueva contraseña de acceso (opcional).",
+            "description": "Nueva contraseña de acceso (opcional; si se envía debe tener mínimo 8 caracteres, 1 mayúscula, 1 minúscula, 1 número y 1 carácter especial).",
             "example": "NuevaClave#2026",
-            "minLength": 6,
-            "maxLength": 100
+            "minLength": 8,
+            "maxLength": 72
           },
           "rol": {
             "type": "string",
@@ -6374,8 +6377,8 @@
           "fechaExpiracionCredencial": {
             "type": "string",
             "nullable": true,
-            "description": "Fecha límite opcional de vigencia para la credencial digital QR en formato ISO 8601 (aplicable al aprobar a 'ACTIVO').",
-            "example": "2027-06-30T23:59:59.000Z"
+            "description": "Fecha límite opcional de vigencia futura para la credencial digital QR en formato ISO 8601 (aplicable al aprobar a 'ACTIVO').",
+            "example": "2028-12-31T23:59:59.000Z"
           }
         },
         "required": [
@@ -6442,10 +6445,10 @@
           },
           "password": {
             "type": "string",
-            "description": "Contraseña de acceso en texto plano (opcional). Si se omite, se utiliza la matrícula como contraseña por defecto.",
+            "description": "Contraseña de acceso en texto plano (obligatoria; mínimo 8 caracteres, 1 mayúscula, 1 minúscula, 1 número y 1 carácter especial).",
             "example": "AlumnoPass2026!",
-            "minLength": 6,
-            "maxLength": 100
+            "minLength": 8,
+            "maxLength": 72
           },
           "telefono": {
             "type": "string",
@@ -6470,21 +6473,23 @@
           },
           "limiteLibros": {
             "type": "number",
-            "description": "Cantidad máxima de libros permitidos en préstamo simultáneo.",
+            "description": "Cantidad máxima de libros permitidos en préstamo simultáneo (entre 0 y 10).",
             "example": 3,
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 10
           },
           "diasPrestamo": {
             "type": "number",
-            "description": "Plazo máximo en días autorizado para préstamos del alumno.",
+            "description": "Plazo máximo en días autorizado para préstamos del alumno (entre 1 y 30).",
             "example": 14,
-            "minimum": 1
+            "minimum": 1,
+            "maximum": 30
           },
           "fechaExpiracionCredencial": {
             "type": "string",
             "nullable": true,
-            "description": "Fecha límite de vigencia de la credencial digital QR en formato ISO 8601 (opcional).",
-            "example": "2026-12-31T23:59:59.000Z"
+            "description": "Fecha límite de vigencia futura para la credencial digital QR en formato ISO 8601 (opcional).",
+            "example": "2028-12-31T23:59:59.000Z"
           }
         }
       },

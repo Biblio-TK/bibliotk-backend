@@ -359,6 +359,39 @@ describe('UsuariosController', () => {
                 matriculaOIdentificador: 'BIB-002',
                 email: 'nuevo.biblio@bibliotk.edu.mx',
               }),
+              crearAlumnoEnTransaccion: jest
+                .fn()
+                .mockImplementation(
+                  (input: {
+                    matriculaOIdentificador: string;
+                    nombre: string;
+                    apellidos: string;
+                    email: string;
+                    limiteLibros: number;
+                    diasPrestamo: number;
+                  }) =>
+                    Promise.resolve({
+                      usuario: {
+                        ...lectorPropietario,
+                        matriculaOIdentificador: input.matriculaOIdentificador,
+                        nombre: input.nombre,
+                        apellidos: input.apellidos,
+                        email: input.email,
+                        limiteLibros: input.limiteLibros,
+                        diasPrestamo: input.diasPrestamo,
+                      },
+                      credencialQr: credencialActiva,
+                    }),
+                ),
+              actualizarAlumnoEnTransaccion: jest
+                .fn()
+                .mockImplementation(
+                  (input: { cambios: Record<string, unknown> }) =>
+                    Promise.resolve({
+                      ...lectorPropietario,
+                      ...input.cambios,
+                    }),
+                ),
               actualizarPersonalEnTransaccion: jest.fn().mockResolvedValue({
                 ...usuarioBibliotecario,
                 estado: 'SUSPENDIDO',
@@ -745,6 +778,185 @@ describe('UsuariosController', () => {
 
       const updatedBody = okRes.body as { fotografiaUrl?: string | null };
       expect(updatedBody.fotografiaUrl).toBe('/uploads/usuarios/mock-uuid.png');
+    });
+
+    it('POST /usuarios y PATCH /usuarios/:id deben exigir contraseña robusta obligatoria en alta, topes 0..10 y 1..30 y fecha futura (HTTP)', async () => {
+      const server = app.getHttpServer();
+      const tokenAdmin = crearToken(usuarioAdmin);
+      const futureIso = new Date(Date.now() + 86_400_000 * 60).toISOString();
+      const pastIso = new Date(Date.now() - 86_400_000).toISOString();
+
+      const baseAlumno = {
+        matriculaOIdentificador: '2026-0999',
+        nombre: 'Alejandro',
+        apellidos: 'Morales Méndez',
+        email: 'alejandro.morales@universidad.edu.mx',
+      };
+
+      // Alta sin password -> 400
+      await request(server)
+        .post('/usuarios')
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send(baseAlumno)
+        .expect(400);
+
+      // Alta con password débil -> 400
+      await request(server)
+        .post('/usuarios')
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({ ...baseAlumno, password: 'password123' })
+        .expect(400);
+
+      // Alta con topes fuera de rango -> 400
+      await request(server)
+        .post('/usuarios')
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({ ...baseAlumno, password: 'AlumnoPass#2026', limiteLibros: 11 })
+        .expect(400);
+
+      await request(server)
+        .post('/usuarios')
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({ ...baseAlumno, password: 'AlumnoPass#2026', limiteLibros: -1 })
+        .expect(400);
+
+      await request(server)
+        .post('/usuarios')
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({ ...baseAlumno, password: 'AlumnoPass#2026', diasPrestamo: 31 })
+        .expect(400);
+
+      await request(server)
+        .post('/usuarios')
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({ ...baseAlumno, password: 'AlumnoPass#2026', diasPrestamo: 0 })
+        .expect(400);
+
+      // Alta con fecha de expiración en el pasado -> 400
+      await request(server)
+        .post('/usuarios')
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({
+          ...baseAlumno,
+          password: 'AlumnoPass#2026',
+          fechaExpiracionCredencial: pastIso,
+        })
+        .expect(400);
+
+      // Alta válida -> 201
+      await request(server)
+        .post('/usuarios')
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({
+          ...baseAlumno,
+          password: 'AlumnoPass#2026',
+          limiteLibros: 10,
+          diasPrestamo: 30,
+          fechaExpiracionCredencial: futureIso,
+        })
+        .expect(201);
+
+      // Edición sin password -> 200
+      await request(server)
+        .patch(`/usuarios/${lectorPropietario.id}`)
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({ nombre: 'María Editada' })
+        .expect(200);
+
+      // Edición con password débil, tope inválido o fecha pasada -> 400
+      await request(server)
+        .patch(`/usuarios/${lectorPropietario.id}`)
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({ password: 'weakpassword' })
+        .expect(400);
+
+      await request(server)
+        .patch(`/usuarios/${lectorPropietario.id}`)
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({ limiteLibros: 11 })
+        .expect(400);
+
+      await request(server)
+        .patch(`/usuarios/${lectorPropietario.id}`)
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({ diasPrestamo: 31 })
+        .expect(400);
+
+      await request(server)
+        .patch(`/usuarios/${lectorPropietario.id}`)
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({ fechaExpiracionCredencial: pastIso })
+        .expect(400);
+
+      // Edición con password robusta -> 200
+      await request(server)
+        .patch(`/usuarios/${lectorPropietario.id}`)
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({ password: 'NuevoPassword#2026' })
+        .expect(200);
+    });
+
+    it('POST /usuarios/solicitud, /usuarios/personal y PATCH /usuarios/:id/dictaminar deben validar contraseña robusta y fecha futura (HTTP)', async () => {
+      const server = app.getHttpServer();
+      const tokenAdmin = crearToken(usuarioAdmin);
+      const pastIso = new Date(Date.now() - 86_400_000).toISOString();
+      const futureIso = new Date(Date.now() + 86_400_000 * 60).toISOString();
+
+      await request(server)
+        .post('/usuarios/solicitud')
+        .send({
+          matriculaOIdentificador: '202699112',
+          nombre: 'Sofía',
+          apellidos: 'López',
+          email: 'sofia.debil@universidad.edu.mx',
+          password: 'password123',
+          aceptaTerminos: true,
+          recaptchaToken: 'valid-recaptcha-token',
+        })
+        .expect(400);
+
+      await request(server)
+        .post('/usuarios/personal')
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({
+          matriculaOIdentificador: 'BIB-003',
+          nombre: 'Laura',
+          apellidos: 'Mendoza',
+          email: 'laura.debil@bibliotk.edu.mx',
+          password: 'Password123',
+          rol: 'BIBLIOTECARIO',
+        })
+        .expect(400);
+
+      await request(server)
+        .patch(`/usuarios/personal/${usuarioBibliotecario.id}`)
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({ password: 'Password123' })
+        .expect(400);
+
+      await request(server)
+        .patch(`/usuarios/personal/${usuarioBibliotecario.id}`)
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({ password: 'StaffPassword#2026' })
+        .expect(200);
+
+      await request(server)
+        .patch(`/usuarios/${lectorPropietario.id}/dictaminar`)
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({
+          nuevoEstado: 'ACTIVO',
+          fechaExpiracionCredencial: pastIso,
+        })
+        .expect(400);
+
+      await request(server)
+        .patch(`/usuarios/${lectorPropietario.id}/dictaminar`)
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .send({
+          nuevoEstado: 'ACTIVO',
+          fechaExpiracionCredencial: futureIso,
+        })
+        .expect(200);
     });
   });
 });

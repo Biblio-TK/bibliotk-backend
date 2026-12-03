@@ -45,6 +45,8 @@ describe('UsuariosService', () => {
       | 'crearPersonalEnTransaccion'
       | 'actualizarPersonalEnTransaccion'
       | 'bajaPersonalEnTransaccion'
+      | 'crearAlumnoEnTransaccion'
+      | 'actualizarAlumnoEnTransaccion'
       | 'actualizarFotografiaEnTransaccion'
     >
   >;
@@ -118,6 +120,8 @@ describe('UsuariosService', () => {
       crearPersonalEnTransaccion: jest.fn(),
       actualizarPersonalEnTransaccion: jest.fn(),
       bajaPersonalEnTransaccion: jest.fn(),
+      crearAlumnoEnTransaccion: jest.fn(),
+      actualizarAlumnoEnTransaccion: jest.fn(),
       actualizarFotografiaEnTransaccion: jest.fn(),
     };
 
@@ -220,6 +224,17 @@ describe('UsuariosService', () => {
 
       expect(repository.findByEmail).not.toHaveBeenCalled();
       expect(repository.findByMatricula).not.toHaveBeenCalled();
+      expect(repository.createSolicitud).not.toHaveBeenCalled();
+    });
+
+    it('debe lanzar BadRequestException si la contraseña de solicitud no cumple la política robusta', async () => {
+      await expect(
+        service.crearSolicitud({
+          ...solicitudDto,
+          password: 'password123',
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(repository.findByEmail).not.toHaveBeenCalled();
       expect(repository.createSolicitud).not.toHaveBeenCalled();
     });
 
@@ -528,6 +543,23 @@ describe('UsuariosService', () => {
       );
     });
 
+    it('debe lanzar BadRequestException si se intenta crear personal con contraseña débil', async () => {
+      await expect(
+        service.crearPersonal(
+          {
+            matriculaOIdentificador: 'BIB-002',
+            nombre: 'Laura',
+            apellidos: 'Mendoza',
+            email: 'biblio2@bibliotk.edu.mx',
+            password: 'weakpassword',
+            rol: 'BIBLIOTECARIO',
+          },
+          actorAdmin,
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(repository.crearPersonalEnTransaccion).not.toHaveBeenCalled();
+    });
+
     it('debe rechazar con ForbiddenException si un BIBLIOTECARIO intenta crear personal', async () => {
       await expect(
         service.crearPersonal(
@@ -691,6 +723,168 @@ describe('UsuariosService', () => {
       expect(storageService.deleteFileByUrl).toHaveBeenCalledWith(
         '/uploads/usuarios/fallida.webp',
       );
+    });
+  });
+
+  describe('crearAlumno y actualizarAlumno', () => {
+    const actorAdmin: AuthenticatedUser = {
+      id: mockAdmin.id,
+      email: mockAdmin.email,
+      matriculaOIdentificador: mockAdmin.matriculaOIdentificador,
+      rol: 'ADMIN',
+    };
+
+    const futureIso = new Date(Date.now() + 86_400_000 * 90).toISOString();
+    const pastIso = new Date(Date.now() - 86_400_000).toISOString();
+
+    it('debe rechazar crearAlumno con BadRequestException si falta password o es débil (sin usar matrícula como fallback)', async () => {
+      await expect(
+        service.crearAlumno(
+          {
+            matriculaOIdentificador: '202614098',
+            nombre: 'María Fernanda',
+            apellidos: 'González Rojas',
+            email: 'mfernanda@universidad.edu.mx',
+            password: '',
+          },
+          actorAdmin,
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.crearAlumno(
+          {
+            matriculaOIdentificador: '202614098',
+            nombre: 'María Fernanda',
+            apellidos: 'González Rojas',
+            email: 'mfernanda@universidad.edu.mx',
+            password: 'Password123',
+          },
+          actorAdmin,
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(repository.crearAlumnoEnTransaccion).not.toHaveBeenCalled();
+    });
+
+    it('debe rechazar crearAlumno con BadRequestException si limiteLibros, diasPrestamo o fechaExpiracionCredencial están fuera de rango', async () => {
+      const baseAlumno = {
+        matriculaOIdentificador: '202614098',
+        nombre: 'María Fernanda',
+        apellidos: 'González Rojas',
+        email: 'mfernanda@universidad.edu.mx',
+        password: 'AlumnoPass#2026',
+      };
+
+      await expect(
+        service.crearAlumno({ ...baseAlumno, limiteLibros: 11 }, actorAdmin),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.crearAlumno({ ...baseAlumno, limiteLibros: -1 }, actorAdmin),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.crearAlumno({ ...baseAlumno, diasPrestamo: 0 }, actorAdmin),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.crearAlumno({ ...baseAlumno, diasPrestamo: 31 }, actorAdmin),
+      ).rejects.toThrow(BadRequestException);
+
+      repository.findByEmail.mockResolvedValue(undefined);
+      repository.findByMatricula.mockResolvedValue(undefined);
+
+      await expect(
+        service.crearAlumno(
+          { ...baseAlumno, fechaExpiracionCredencial: pastIso },
+          actorAdmin,
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(repository.crearAlumnoEnTransaccion).not.toHaveBeenCalled();
+    });
+
+    it('debe crear el alumno con contraseña explícita hasheada y valores límite válidos (10 libros / 30 días / fecha futura)', async () => {
+      repository.findByEmail.mockResolvedValue(undefined);
+      repository.findByMatricula.mockResolvedValue(undefined);
+      repository.crearAlumnoEnTransaccion.mockResolvedValue({
+        usuario: {
+          ...mockLectorPendiente,
+          estado: 'ACTIVO',
+          limiteLibros: 10,
+          diasPrestamo: 30,
+        },
+        credencialQr: mockCredencialActiva,
+      });
+
+      const created = await service.crearAlumno(
+        {
+          matriculaOIdentificador: '202614098',
+          nombre: 'María Fernanda',
+          apellidos: 'González Rojas',
+          email: 'mfernanda@universidad.edu.mx',
+          password: 'AlumnoPass#2026',
+          limiteLibros: 10,
+          diasPrestamo: 30,
+          fechaExpiracionCredencial: futureIso,
+        },
+        actorAdmin,
+      );
+
+      expect(created.usuario.limiteLibros).toBe(10);
+      expect(created.usuario.diasPrestamo).toBe(30);
+      const txPayload = repository.crearAlumnoEnTransaccion.mock.calls[0][0];
+      expect(
+        await bcrypt.compare('AlumnoPass#2026', txPayload.passwordHash),
+      ).toBe(true);
+      expect(await bcrypt.compare('202614098', txPayload.passwordHash)).toBe(
+        false,
+      );
+    });
+
+    it('debe permitir actualizarAlumno sin password y rechazar si se envía password débil o topes inválidos', async () => {
+      repository.findById.mockResolvedValue({
+        ...mockLectorPendiente,
+        estado: 'ACTIVO',
+      });
+      repository.actualizarAlumnoEnTransaccion.mockResolvedValue({
+        ...mockLectorPendiente,
+        estado: 'ACTIVO',
+        nombre: 'María Fernanda Actualizada',
+      });
+
+      const updated = await service.actualizarAlumno(
+        mockLectorPendiente.id,
+        { nombre: 'María Fernanda Actualizada' },
+        actorAdmin,
+      );
+
+      expect(updated.nombre).toBe('María Fernanda Actualizada');
+
+      repository.findById.mockResolvedValue({
+        ...mockLectorPendiente,
+        estado: 'ACTIVO',
+      });
+      await expect(
+        service.actualizarAlumno(
+          mockLectorPendiente.id,
+          { password: 'weak' },
+          actorAdmin,
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      repository.findById.mockResolvedValue({
+        ...mockLectorPendiente,
+        estado: 'ACTIVO',
+      });
+      await expect(
+        service.actualizarAlumno(
+          mockLectorPendiente.id,
+          { limiteLibros: 11 },
+          actorAdmin,
+        ),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 });
