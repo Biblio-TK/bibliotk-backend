@@ -26,6 +26,7 @@ import {
   type UpdateBookMetadataChanges,
   type UpdateCopyStatusChanges,
 } from './repositories/books.repository';
+import { getIsbnLookupCandidates, normalizeIsbn } from './utils/isbn.util';
 
 export interface PaginationMetadata {
   page: number;
@@ -51,28 +52,31 @@ export class BooksService {
 
   async lookupByIsbn(rawIsbn: string): Promise<IsbnLookupResult> {
     const isbn = this.normalizeIsbn(rawIsbn);
+    const isbnCandidates = getIsbnLookupCandidates(isbn);
 
-    const localBook = await this.booksRepository.findByIsbn(isbn);
-    if (localBook) {
-      return {
-        found: true,
-        source: 'LOCAL_DB',
-        isbn,
-        existingBookId: localBook.id,
-        metadata: {
-          isbn: localBook.isbn ?? isbn,
-          titulo: localBook.titulo,
-          subtitulo: localBook.subtitulo,
-          autor: localBook.autor,
-          editorial: localBook.editorial,
-          categoria: localBook.categoria,
-          anioPublicacion: localBook.anioPublicacion,
-          idioma: localBook.idioma,
-          numeroPaginas: localBook.numeroPaginas,
-          descripcion: localBook.descripcion,
-          portadaUrl: localBook.portadaUrl,
-        },
-      };
+    for (const candidate of isbnCandidates) {
+      const localBook = await this.booksRepository.findByIsbn(candidate);
+      if (localBook) {
+        return {
+          found: true,
+          source: 'LOCAL_DB',
+          isbn,
+          existingBookId: localBook.id,
+          metadata: {
+            isbn: localBook.isbn ?? isbn,
+            titulo: localBook.titulo,
+            subtitulo: localBook.subtitulo,
+            autor: localBook.autor,
+            editorial: localBook.editorial,
+            categoria: localBook.categoria,
+            anioPublicacion: localBook.anioPublicacion,
+            idioma: localBook.idioma,
+            numeroPaginas: localBook.numeroPaginas,
+            descripcion: localBook.descripcion,
+            portadaUrl: localBook.portadaUrl,
+          },
+        };
+      }
     }
 
     const externalResult = await this.isbnMetadataProvider.fetchByIsbn(isbn);
@@ -357,7 +361,7 @@ export class BooksService {
   }
 
   private normalizeIsbn(rawIsbn: string): string {
-    return rawIsbn.replace(/[-\s]/g, '').trim().toUpperCase();
+    return normalizeIsbn(rawIsbn);
   }
 
   private generateUniqueInternalCodes(quantity: number): string[] {

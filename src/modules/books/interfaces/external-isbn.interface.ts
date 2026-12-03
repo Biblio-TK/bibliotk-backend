@@ -1,5 +1,10 @@
 export type IsbnMetadataSource =
-  'LOCAL_DB' | 'GOOGLE_BOOKS' | 'OPEN_LIBRARY' | 'NONE';
+  'LOCAL_DB' | 'GOOGLE_BOOKS' | 'OPEN_LIBRARY' | 'CROSSREF' | 'NONE';
+
+export type ExternalIsbnMetadataSource = Exclude<
+  IsbnMetadataSource,
+  'LOCAL_DB' | 'NONE'
+>;
 
 export interface NormalizedBookMetadata {
   isbn: string;
@@ -16,7 +21,7 @@ export interface NormalizedBookMetadata {
 }
 
 export interface ExternalProviderLookupResult {
-  source: Exclude<IsbnMetadataSource, 'LOCAL_DB' | 'NONE'>;
+  source: ExternalIsbnMetadataSource;
   metadata: NormalizedBookMetadata;
 }
 
@@ -91,3 +96,72 @@ export interface OpenLibraryBookData {
 }
 
 export type OpenLibraryBooksApiResponse = Record<string, OpenLibraryBookData>;
+
+export interface OpenLibraryKeyEntity {
+  key?: string;
+}
+
+export interface OpenLibraryTextValue {
+  type?: string;
+  value?: string;
+}
+
+export interface OpenLibraryEditionResponse {
+  title?: string;
+  subtitle?: string;
+  by_statement?: string;
+  publishers?: string[];
+  publish_date?: string;
+  number_of_pages?: number;
+  description?: string | OpenLibraryTextValue;
+  subjects?: string[];
+  languages?: OpenLibraryKeyEntity[];
+  covers?: number[];
+}
+
+export interface OpenLibrarySearchDoc {
+  title?: string;
+  subtitle?: string;
+  author_name?: string[];
+  publisher?: string[];
+  first_publish_year?: number;
+  number_of_pages_median?: number;
+  subject?: string[];
+  language?: string[];
+  cover_i?: number;
+}
+
+export interface OpenLibrarySearchApiResponse {
+  numFound?: number;
+  docs?: OpenLibrarySearchDoc[];
+}
+
+export interface CrossrefAuthor {
+  given?: string;
+  family?: string;
+  name?: string;
+}
+
+export interface CrossrefDateField {
+  'date-parts'?: number[][];
+}
+
+export interface CrossrefWorkItem {
+  title?: string[];
+  subtitle?: string[];
+  author?: CrossrefAuthor[];
+  publisher?: string;
+  subject?: string[];
+  language?: string;
+  abstract?: string;
+  'published-print'?: CrossrefDateField;
+  'published-online'?: CrossrefDateField;
+  issued?: CrossrefDateField;
+  created?: CrossrefDateField;
+}
+
+export interface CrossrefWorksApiResponse {
+  message?: {
+    items?: CrossrefWorkItem[];
+  };
+}

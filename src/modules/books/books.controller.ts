@@ -69,11 +69,11 @@ export class BooksController {
     operationId: 'lookupBookByIsbn',
     summary: 'Autocompletar metadatos por ISBN',
     description:
-      'Consulta los metadatos bibliográficos de un libro por su código ISBN-10 o ISBN-13 en el catálogo local, Google Books API y OpenLibrary API.',
+      'Consulta los metadatos bibliográficos de un libro por su código ISBN-10 o ISBN-13 (y su equivalente convertido) en el catálogo local, Google Books, OpenLibrary (Books, Edition y Search) y Crossref, fusionando campos faltantes.',
   })
   @ApiOkResponse({
     description:
-      'Resultado de la búsqueda de metadatos (incluye indicador found y fuente LOCAL_DB, GOOGLE_BOOKS, OPEN_LIBRARY o NONE).',
+      'Resultado de la búsqueda de metadatos (incluye indicador found y fuente LOCAL_DB, GOOGLE_BOOKS, OPEN_LIBRARY, CROSSREF o NONE).',
     type: IsbnLookupResponseDto,
   })
   @ApiBadRequestResponse({
