@@ -66,7 +66,7 @@ export const envSchema = z
       .number()
       .int()
       .positive()
-      .default(2 * 1024 * 1024),
+      .default(5 * 1024 * 1024),
     UPLOAD_MAX_DOCUMENT_SIZE_BYTES: z.coerce
       .number()
       .int()
