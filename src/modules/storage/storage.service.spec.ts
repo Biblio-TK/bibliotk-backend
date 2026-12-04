@@ -16,6 +16,7 @@ import { Readable } from 'node:stream';
 import type { Env } from '../../config/env.validation';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
+  MAX_IMAGE_UPLOAD_SIZE_BYTES,
   MAX_USER_PHOTO_SIZE_BYTES,
   STORAGE_S3_CLIENT,
 } from './storage.constants';
@@ -55,7 +56,7 @@ describe('StorageService', () => {
     const configValues: Record<string, unknown> = {
       S3_BUCKET: 'bibliotk-uploads',
       UPLOADS_PUBLIC_PREFIX: '/uploads',
-      UPLOAD_MAX_FILE_SIZE_BYTES: MAX_USER_PHOTO_SIZE_BYTES,
+      UPLOAD_MAX_FILE_SIZE_BYTES: MAX_IMAGE_UPLOAD_SIZE_BYTES,
       UPLOAD_MAX_DOCUMENT_SIZE_BYTES: 10 * 1024 * 1024,
     };
 
@@ -195,6 +196,30 @@ describe('StorageService', () => {
     const result = await service.uploadForFolder(file, 'documentos');
     expect(result.key).toMatch(/^documentos\/[a-f0-9-]+\.pdf$/);
     expect(result.url).toBe(`/uploads/${result.key}`);
+  });
+
+  it('debe aceptar portadas de hasta 5 MB y rechazar mayores en uploadForFolder', async () => {
+    const validCover = crearArchivoMock({
+      originalname: 'portada.png',
+      mimetype: 'image/png',
+      buffer: PNG_HEADER,
+      size: 3 * 1024 * 1024,
+    });
+
+    const result = await service.uploadForFolder(validCover, 'portadas');
+    expect(result.key).toMatch(/^portadas\/[a-f0-9-]+\.png$/);
+    expect(result.url).toBe(`/uploads/${result.key}`);
+
+    const oversizedCover = crearArchivoMock({
+      originalname: 'portada-grande.png',
+      mimetype: 'image/png',
+      buffer: PNG_HEADER,
+      size: MAX_IMAGE_UPLOAD_SIZE_BYTES + 1,
+    });
+
+    await expect(
+      service.uploadForFolder(oversizedCover, 'portadas'),
+    ).rejects.toThrow(PayloadTooLargeException);
   });
 
   it('deleteFileByUrl solo elimina objetos bajo /uploads/ e ignora URLs externas o placeholders', async () => {

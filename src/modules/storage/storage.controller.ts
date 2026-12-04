@@ -122,7 +122,7 @@ export class StorageController {
           type: 'string',
           format: 'binary',
           description:
-            'Archivo a subir: JPEG/PNG/WebP (máx. 2 MB) para usuarios/portadas o PDF/EPUB (máx. 10 MB) para documentos.',
+            'Archivo a subir: JPEG/PNG/WebP (máx. 5 MB) para usuarios/portadas o PDF/EPUB (máx. 10 MB) para documentos.',
         },
       },
     },
