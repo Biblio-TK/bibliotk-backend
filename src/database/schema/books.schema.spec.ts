@@ -10,9 +10,7 @@ import {
 
 describe('books.schema (Drizzle ORM)', () => {
   it('debe definir la ruta pública estándar del placeholder de portada', () => {
-    expect(DEFAULT_BOOK_COVER_PLACEHOLDER).toBe(
-      '/assets/images/book-placeholder.webp',
-    );
+    expect(DEFAULT_BOOK_COVER_PLACEHOLDER).toBe('/images/book-placeholder.svg');
   });
 
   it('debe incluir los campos de ubicación topográfica (pasillo, estante) y categoría', () => {

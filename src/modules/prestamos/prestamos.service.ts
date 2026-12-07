@@ -691,7 +691,7 @@ export class PrestamosService {
         titulo: libro.titulo,
         autor,
         isbn: libro.isbn,
-        portadaUrl: libro.portadaUrl ?? '/assets/images/book-placeholder.webp',
+        portadaUrl: libro.portadaUrl ?? DEFAULT_BOOK_COVER_PLACEHOLDER,
       },
     };
   }

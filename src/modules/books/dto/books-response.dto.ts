@@ -186,7 +186,7 @@ export class BookDto implements BookSummaryRecord {
 
   /**
    * Enlace a la imagen de portada (`libros.portada_url`).
-   * @example '/assets/images/book-placeholder.webp'
+   * @example '/images/book-placeholder.svg'
    */
   portadaUrl!: string;
 

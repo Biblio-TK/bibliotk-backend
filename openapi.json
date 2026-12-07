@@ -658,7 +658,7 @@
             "name": "search",
             "required": false,
             "in": "query",
-            "description": "Término de búsqueda libre por título, subtítulo, autor, editorial o código ISBN.",
+            "description": "Término de búsqueda libre por título, subtítulo, autor, editorial, categoría, código ISBN o código de barras de ejemplar (ej. BTK-2026-0001).",
             "schema": {
               "maxLength": 150,
               "example": "Clean Code",
@@ -1037,7 +1037,7 @@
             "name": "busqueda",
             "required": false,
             "in": "query",
-            "description": "Texto para buscar por título, subtítulo, ISBN o nombre del autor.",
+            "description": "Texto para buscar por título, subtítulo, editorial, categoría, ISBN o nombre del autor (insensible a tildes y con soporte multi-palabra).",
             "schema": {
               "maxLength": 150,
               "example": "Clean Code",
@@ -4600,7 +4600,7 @@
           "portadaUrl": {
             "type": "string",
             "description": "Enlace a la imagen de portada (`libros.portada_url`).",
-            "example": "/assets/images/book-placeholder.webp"
+            "example": "/images/book-placeholder.svg"
           },
           "formato": {
             "description": "Tipo de material (`libros.formato`: 'FISICO' o 'DIGITAL').",
@@ -4894,7 +4894,7 @@
           "portadaUrl": {
             "type": "string",
             "description": "Enlace a la imagen de portada (`libros.portada_url`).",
-            "example": "/assets/images/book-placeholder.webp"
+            "example": "/images/book-placeholder.svg"
           },
           "formato": {
             "description": "Tipo de material (`libros.formato`: 'FISICO' o 'DIGITAL').",

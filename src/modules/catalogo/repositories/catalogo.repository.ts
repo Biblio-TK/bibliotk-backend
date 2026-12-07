@@ -131,6 +131,95 @@ export interface BaseRelacionalLibroRow {
   autorIds: number[];
 }
 
+import {
+  escaparPatronLike,
+  normalizarIsbnBusqueda,
+  normalizarTextoBusqueda,
+  sqlIsbnNormalizado,
+  sqlTextoNormalizado,
+  tokenizarBusqueda,
+} from '../../../database/utils/sql-search.util';
+
+/**
+ * Construye el predicado SQL de búsqueda para el catálogo público.
+ * Soporta normalización sin tildes, múltiples palabras (`AND` entre tokens) y
+ * búsqueda por título, subtítulo, editorial, categoría, ISBN (con/sin guiones) y autores.
+ */
+export function construirCondicionBusquedaCatalogo(
+  terminoBusqueda: string,
+): SQL | undefined {
+  const tokens = tokenizarBusqueda(terminoBusqueda);
+  if (tokens.length === 0) {
+    return undefined;
+  }
+
+  const condicionesPorToken: SQL[] = tokens.map((token) => {
+    const patron = `%${escaparPatronLike(token)}%`;
+    return sql`(
+      ${sqlTextoNormalizado(libros.titulo)} LIKE ${patron} ESCAPE '\\'
+      OR ${sqlTextoNormalizado(libros.subtitulo)} LIKE ${patron} ESCAPE '\\'
+      OR ${sqlTextoNormalizado(libros.editorial)} LIKE ${patron} ESCAPE '\\'
+      OR ${sqlIsbnNormalizado(libros.isbn)} LIKE ${patron} ESCAPE '\\'
+      OR EXISTS (
+        SELECT 1
+        FROM ${librosAutores}
+        INNER JOIN ${autores} ON ${librosAutores.autorId} = ${autores.id}
+        WHERE ${librosAutores.libroId} = ${libros.id}
+          AND ${sqlTextoNormalizado(autores.nombreCompleto)} LIKE ${patron} ESCAPE '\\'
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM ${categorias}
+        WHERE ${categorias.id} = ${libros.categoriaId}
+          AND ${sqlTextoNormalizado(categorias.nombre)} LIKE ${patron} ESCAPE '\\'
+      )
+    )`;
+  });
+
+  const condicionTokens =
+    condicionesPorToken.length === 1
+      ? condicionesPorToken[0]
+      : and(...condicionesPorToken);
+
+  const isbnNormalizado = normalizarIsbnBusqueda(terminoBusqueda);
+  if (isbnNormalizado.length > 0) {
+    const patronIsbn = `%${escaparPatronLike(isbnNormalizado)}%`;
+    return or(
+      condicionTokens,
+      sql`${sqlIsbnNormalizado(libros.isbn)} LIKE ${patronIsbn} ESCAPE '\\'`,
+    );
+  }
+
+  return condicionTokens;
+}
+
+/**
+ * Construye la expresión `CASE` de ordenamiento por relevancia para búsquedas en el catálogo público.
+ */
+export function construirRelevanciaBusquedaCatalogo(
+  terminoBusqueda: string,
+): SQL {
+  const fraseNormalizada = normalizarTextoBusqueda(terminoBusqueda);
+  const isbnNormalizado = normalizarIsbnBusqueda(terminoBusqueda);
+  const patronPrefijo = `${escaparPatronLike(fraseNormalizada)}%`;
+  const patronContenido = `%${escaparPatronLike(fraseNormalizada)}%`;
+
+  return sql`CASE
+    WHEN ${isbnNormalizado.length > 0 ? sql`${sqlIsbnNormalizado(libros.isbn)} = ${isbnNormalizado}` : sql`FALSE`}
+      OR ${sqlTextoNormalizado(libros.titulo)} = ${fraseNormalizada} THEN 0
+    WHEN ${sqlTextoNormalizado(libros.titulo)} LIKE ${patronPrefijo} ESCAPE '\\' THEN 1
+    WHEN ${sqlTextoNormalizado(libros.titulo)} LIKE ${patronContenido} ESCAPE '\\' THEN 2
+    WHEN EXISTS (
+      SELECT 1
+      FROM ${librosAutores}
+      INNER JOIN ${autores} ON ${librosAutores.autorId} = ${autores.id}
+      WHERE ${librosAutores.libroId} = ${libros.id}
+        AND ${sqlTextoNormalizado(autores.nombreCompleto)} LIKE ${patronContenido} ESCAPE '\\'
+    ) THEN 3
+    ELSE 4
+  END`;
+}
+
 @Injectable()
 export class CatalogoRepository {
   constructor(@Inject(DRIZZLE_DB) private readonly db: DrizzleDatabase) {}
@@ -148,21 +237,11 @@ export class CatalogoRepository {
     const terminoBusqueda = filtro.busqueda?.trim() ?? '';
 
     if (terminoBusqueda.length > 0) {
-      const pattern = `%${terminoBusqueda}%`;
-      const condicionBusqueda = sql`${libros.id} IN (
-        SELECT l_match.id
-        FROM libros l_match
-        WHERE l_match.titulo ILIKE ${pattern}
-           OR l_match.subtitulo ILIKE ${pattern}
-           OR l_match.isbn ILIKE ${pattern}
-        UNION
-        SELECT la.libro_id
-        FROM libros_autores la
-        INNER JOIN autores a ON la.autor_id = a.id
-        WHERE a.nombre_completo ILIKE ${pattern}
-      )`;
-
-      conditions.push(condicionBusqueda);
+      const condicionBusqueda =
+        construirCondicionBusquedaCatalogo(terminoBusqueda);
+      if (condicionBusqueda) {
+        conditions.push(condicionBusqueda);
+      }
     }
 
     if (filtro.categoriaId !== undefined) {
@@ -739,12 +818,8 @@ export class CatalogoRepository {
         END`;
 
         if (terminoBusqueda.length > 0) {
-          const prefijo = `${terminoBusqueda}%`;
-          const coincidenciaExactaOPrefijo = sql`CASE
-            WHEN LOWER(COALESCE(${libros.isbn}, '')) = LOWER(${terminoBusqueda}) THEN 0
-            WHEN ${libros.titulo} ILIKE ${prefijo} THEN 1
-            ELSE 2
-          END`;
+          const coincidenciaExactaOPrefijo =
+            construirRelevanciaBusquedaCatalogo(terminoBusqueda);
           return [
             coincidenciaExactaOPrefijo,
             disponibilidadPrioridad,

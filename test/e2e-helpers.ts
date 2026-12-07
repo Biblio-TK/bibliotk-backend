@@ -75,7 +75,7 @@ export class MockIsbnMetadataProvider {
           numeroPaginas: 384,
           descripcion:
             'Libro simulado por IsbnMetadataProvider mock para pruebas end-to-end sin red externa.',
-          portadaUrl: '/assets/images/book-placeholder.webp',
+          portadaUrl: '/images/book-placeholder.svg',
         },
       });
     }
