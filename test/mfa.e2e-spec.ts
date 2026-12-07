@@ -23,6 +23,7 @@ import {
 describe('MFA TOTP y step-up (e2e)', () => {
   let ctx: E2eContext;
   let configGetSpy: jest.SpyInstance | undefined;
+  let mfaEnforcedOverride = true;
   let staff: E2eUserFixture;
   let admin: E2eUserFixture;
   let lector: E2eUserFixture;
@@ -89,7 +90,7 @@ describe('MFA TOTP y step-up (e2e)', () => {
       options?: { infer: true },
     ) => {
       if (propertyPath === 'MFA_ENFORCED') {
-        return true;
+        return mfaEnforcedOverride;
       }
       return originalGet(propertyPath, options);
     }) as ConfigService<Env, true>['get']);
@@ -343,5 +344,55 @@ describe('MFA TOTP y step-up (e2e)', () => {
 
     const relogin = (await login(staff)).body as LoginResponseDto;
     expect(relogin.mfaSetupRequired).toBe(true);
+  });
+
+  it('con MFA_ENFORCED=false permite login y enrolamiento pero bloquea acciones sensibles con MFA_NOT_CONFIGURED', async () => {
+    const staffOpcional = await createE2eUser(ctx.db, {
+      rol: 'BIBLIOTECARIO',
+      suffix: `${suffix}-opt`,
+    });
+    targets.userIds.push(staffOpcional.id);
+
+    mfaEnforcedOverride = false;
+
+    try {
+      const loginRes = (await login(staffOpcional)).body as LoginResponseDto;
+      expect(loginRes.mfaSetupRequired).toBeUndefined();
+      expect(loginRes.mfaRequired).toBeUndefined();
+      const tokenSinMfa = loginRes.accessToken as string;
+      expect(tokenSinMfa).toBeTruthy();
+
+      await request(server())
+        .delete(`/libros/${libroInexistente}`)
+        .set('Authorization', `Bearer ${tokenSinMfa}`)
+        .expect(403)
+        .expect((res) => {
+          expect((res.body as { code?: string }).code).toBe(
+            'MFA_NOT_CONFIGURED',
+          );
+        });
+
+      await request(server())
+        .post('/auth/mfa/step-up')
+        .set('Authorization', `Bearer ${tokenSinMfa}`)
+        .send({ codigo: '123456', accion: 'LIBRO_BAJA' })
+        .expect(403)
+        .expect((res) => {
+          expect((res.body as { code?: string }).code).toBe(
+            'MFA_NOT_CONFIGURED',
+          );
+        });
+
+      const enrolado = await enrolarYActivar(tokenSinMfa);
+      await request(server())
+        .delete(`/libros/${libroInexistente}`)
+        .set('Authorization', `Bearer ${enrolado.accessToken}`)
+        .expect(403)
+        .expect((res) => {
+          expect((res.body as { code?: string }).code).toBe('MFA_REQUIRED');
+        });
+    } finally {
+      mfaEnforcedOverride = true;
+    }
   });
 });
