@@ -533,6 +533,8 @@ async function runDatabaseSeeder(): Promise<void> {
         categoriaId = existingCat.id;
       }
 
+      const libroCostoEstimado = item.copies[0]?.costoEstimado ?? null;
+
       if (!existingBook) {
         const [createdBook] = await db
           .insert(libros)
@@ -541,6 +543,7 @@ async function runDatabaseSeeder(): Promise<void> {
             titulo: item.titulo,
             editorial: item.editorial,
             categoriaId,
+            costoEstimado: libroCostoEstimado,
             anioPublicacion: item.anioPublicacion,
             portadaUrl: item.portadaUrl,
             registradoPorId: adminId,
@@ -548,6 +551,13 @@ async function runDatabaseSeeder(): Promise<void> {
           .returning();
 
         existingBook = createdBook;
+      } else if (existingBook.costoEstimado === null && libroCostoEstimado) {
+        const [updatedBook] = await db
+          .update(libros)
+          .set({ costoEstimado: libroCostoEstimado })
+          .where(eq(libros.id, existingBook.id))
+          .returning();
+        existingBook = updatedBook;
       }
 
       let [existingAuthor] = await db

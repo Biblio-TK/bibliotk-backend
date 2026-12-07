@@ -29,7 +29,9 @@ describe('books.schema (Drizzle ORM)', () => {
     expect(ejemplaresColumnNames).toEqual(
       expect.arrayContaining(['pasillo', 'estante']),
     );
-    expect(librosColumnNames).toContain('categoria_id');
+    expect(librosColumnNames).toEqual(
+      expect.arrayContaining(['categoria_id', 'costo_estimado']),
+    );
     expect(categoriasColumnNames).toContain('nombre');
   });
 

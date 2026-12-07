@@ -279,6 +279,86 @@ describe('MultasService', () => {
     expect(result.monto).toBe(450);
   });
 
+  it('debe priorizar libros.costo_estimado sobre ejemplar.costo_estimado en PERDIDA_MATERIAL', async () => {
+    findPrestamoConEjemplarMock.mockResolvedValueOnce({
+      prestamo: {
+        id: '770e8400-e29b-41d4-a716-446655440002',
+        usuarioId: '550e8400-e29b-41d4-a716-446655440000',
+        ejemplarId: '660e8400-e29b-41d4-a716-446655440001',
+        bibliotecarioSalidaId: null,
+        bibliotecarioRecepcionId: null,
+        fechaPrestamo: new Date(),
+        fechaLimite: new Date(),
+        fechaDevolucionReal: null,
+        renovacionesUsadas: 0,
+        estado: 'ACTIVO',
+        devueltoConDanos: false,
+        notasDevolucion: null,
+        creadoOffline: false,
+        idTransaccionLocal: null,
+        fechaSincronizacion: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      ejemplar: {
+        id: '660e8400-e29b-41d4-a716-446655440001',
+        libroId: '990e8400-e29b-41d4-a716-446655440004',
+        codigoInventario: 'BTK-2026-CC0001',
+        signaturaTopografica: 'GENERAL',
+        pasillo: 'A1',
+        estante: 'E1',
+        nivelRepisa: null,
+        adquisicion: 'COMPRA',
+        fechaAdquisicion: '2026-01-01',
+        costoEstimado: '450.00',
+        donadorOProveedor: null,
+        estado: 'PRESTADO',
+        observacionesCondicion: null,
+        registradoPorId: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      },
+      libro: {
+        id: '990e8400-e29b-41d4-a716-446655440004',
+        costoEstimado: '790.00',
+      },
+    });
+
+    registrarSancionMaterialEnTransaccionMock.mockResolvedValueOnce({
+      ...mockMultaRow.multa,
+      motivo: 'PERDIDA_MATERIAL',
+      monto: '790.00',
+    });
+    findMultaDetalladaByIdMock.mockResolvedValueOnce({
+      ...mockMultaRow,
+      multa: {
+        ...mockMultaRow.multa,
+        motivo: 'PERDIDA_MATERIAL',
+        monto: '790.00',
+      },
+    });
+
+    const operadorId = '660e8400-e29b-41d4-a716-446655440009';
+    const result = await service.registrarSancionMaterial(
+      {
+        prestamoId: '770e8400-e29b-41d4-a716-446655440002',
+        motivo: 'PERDIDA_MATERIAL',
+      },
+      {
+        usuarioId: operadorId,
+        rolEnMomento: 'BIBLIOTECARIO',
+      },
+    );
+
+    expect(registrarSancionMaterialEnTransaccionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        motivo: 'PERDIDA_MATERIAL',
+        monto: '790.00',
+      }),
+    );
+    expect(result.monto).toBe(790);
+  });
+
   it('debe autogenerar folio EFEC-2026-XXXXXX al pagar en efectivo usando el operador de sesión y rechazar multas no pendientes (RF-16, RNF-05)', async () => {
     const operadorId = '660e8400-e29b-41d4-a716-446655440009';
 

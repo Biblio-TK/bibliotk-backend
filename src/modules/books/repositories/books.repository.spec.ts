@@ -36,6 +36,7 @@ describe('BooksRepository (auditoría y registradoPorId)', () => {
     formato: 'FISICO',
     urlRecursoDigital: null,
     categoriaId: 1,
+    costoEstimado: '450.00',
     extraidoDeApi: false,
     registradoPorId: actorId,
     createdAt: new Date('2026-11-29T12:00:00Z'),
@@ -163,6 +164,7 @@ describe('BooksRepository (auditoría y registradoPorId)', () => {
       });
 
       expect(result.reusedExistingBook).toBe(false);
+      expect(result.book.costoEstimado).toBe('450.00');
       expect(insertedLibros).toHaveLength(1);
       expect(insertedLibros[0]).toEqual(
         expect.objectContaining({
@@ -371,6 +373,187 @@ describe('BooksRepository (auditoría y registradoPorId)', () => {
       expect(query.sql).toContain('"categorias"."nombre"');
       expect(query.params).toContain('%programacion%');
       expect(query.params).toContain('%robert%');
+    });
+  });
+
+  describe('createBookAndCopiesTransaction (ubicaciones por ejemplar y costoEstimado en libro)', () => {
+    it('debe actualizar libros.costo_estimado al reutilizar libro existente y asignar ubicaciones distintas por copia', async () => {
+      const insertedEjemplares: Array<Array<Record<string, unknown>>> = [];
+      const updatedLibrosPayloads: Array<Record<string, unknown>> = [];
+
+      const txMock = {
+        select: jest.fn().mockReturnValue({
+          from: jest.fn().mockImplementation((table: unknown) => ({
+            where: jest.fn().mockReturnValue({
+              limit: jest
+                .fn()
+                .mockResolvedValue(
+                  table === categorias
+                    ? [{ id: 1, nombre: 'Tecnología' }]
+                    : table === libros
+                      ? [{ ...baseBookRecord, costoEstimado: '300.00' }]
+                      : [],
+                ),
+            }),
+          })),
+        }),
+        update: jest.fn().mockImplementation((table: unknown) => ({
+          set: jest
+            .fn()
+            .mockImplementation((payload: Record<string, unknown>) => {
+              if (table === libros) {
+                updatedLibrosPayloads.push(payload);
+              }
+              return {
+                where: jest.fn().mockReturnValue({
+                  returning: jest
+                    .fn()
+                    .mockResolvedValue([
+                      { ...baseBookRecord, costoEstimado: '620.00' },
+                    ]),
+                }),
+              };
+            }),
+        })),
+        insert: jest.fn().mockImplementation((table: unknown) => ({
+          values: jest.fn().mockImplementation((payload: unknown) => {
+            if (table === ejemplares) {
+              const rows = payload as Array<Record<string, unknown>>;
+              insertedEjemplares.push(rows);
+              return {
+                returning: jest.fn().mockResolvedValue(
+                  rows.map((row, idx) => ({
+                    ...baseCopyRecord,
+                    id: `660e8400-e29b-41d4-a716-44665544000${idx + 1}`,
+                    codigoInventario: String(row.codigoInventario),
+                    pasillo: String(row.pasillo),
+                    estante: String(row.estante),
+                    nivelRepisa: (row.nivelRepisa as string | null) ?? null,
+                  })),
+                ),
+              };
+            }
+            return Promise.resolve(undefined);
+          }),
+        })),
+      };
+
+      const repo = await createRepositoryWithMockDb({
+        transaction: jest.fn(
+          async (callback: (tx: typeof txMock) => Promise<unknown>) =>
+            callback(txMock),
+        ),
+      });
+
+      const result = await repo.createBookAndCopiesTransaction({
+        book: {
+          isbn: '9780132350884',
+          titulo: 'Clean Code',
+          autor: 'Robert C. Martin',
+          editorial: 'Prentice Hall',
+          categoria: 'Tecnología',
+          anioPublicacion: 2008,
+          portadaUrl: null,
+          costoEstimado: '620.00',
+        },
+        copiesBatch: {
+          codigosInventario: ['BTK-2026-A1', 'BTK-2026-A2', 'BTK-2026-A3'],
+          signaturaTopografica: 'QA76.73.C153 M37',
+          pasillo: 'Pasillo A-1',
+          estante: 'Estante 1',
+          ubicaciones: [
+            {
+              pasillo: 'Pasillo A-1',
+              estante: 'Estante 1',
+              nivelRepisa: 'Nivel 1',
+              signaturaTopografica: 'QA76.73.C153 M37',
+            },
+            {
+              pasillo: 'Pasillo A-1',
+              estante: 'Estante 2',
+              nivelRepisa: null,
+              signaturaTopografica: 'QA76.73.C153 M37',
+            },
+            {
+              pasillo: 'Pasillo B-3',
+              estante: 'Estante 4',
+              nivelRepisa: 'Nivel 2',
+              signaturaTopografica: 'QA76.73.C153 M37',
+            },
+          ],
+          adquisicion: 'COMPRA',
+          observacionesCondicion: null,
+        },
+      });
+
+      expect(result.reusedExistingBook).toBe(true);
+      expect(result.book.costoEstimado).toBe('620.00');
+      expect(updatedLibrosPayloads).toHaveLength(1);
+      expect(updatedLibrosPayloads[0]).toEqual(
+        expect.objectContaining({ costoEstimado: '620.00' }),
+      );
+      expect(insertedEjemplares[0]).toHaveLength(3);
+      expect(insertedEjemplares[0][0]).toEqual(
+        expect.objectContaining({
+          pasillo: 'Pasillo A-1',
+          estante: 'Estante 1',
+          nivelRepisa: 'Nivel 1',
+          costoEstimado: '620.00',
+        }),
+      );
+      expect(insertedEjemplares[0][2]).toEqual(
+        expect.objectContaining({
+          pasillo: 'Pasillo B-3',
+          estante: 'Estante 4',
+          nivelRepisa: 'Nivel 2',
+        }),
+      );
+    });
+  });
+
+  describe('findDistinctLocations', () => {
+    it('debe consultar ubicaciones físicas agrupadas en una sola consulta SQL', async () => {
+      const selectMock = jest.fn().mockReturnValue({
+        from: jest.fn().mockReturnValue({
+          where: jest.fn().mockReturnValue({
+            groupBy: jest.fn().mockReturnValue({
+              orderBy: jest.fn().mockResolvedValue([
+                {
+                  pasillo: 'Pasillo A-1',
+                  estante: 'Estante 1',
+                  nivelRepisa: 'Nivel A',
+                  totalEjemplares: 3,
+                },
+                {
+                  pasillo: 'Pasillo A-1',
+                  estante: 'Estante 2',
+                  nivelRepisa: null,
+                  totalEjemplares: 1,
+                },
+                {
+                  pasillo: 'Pasillo B-2',
+                  estante: 'Estante 4',
+                  nivelRepisa: 'Nivel B',
+                  totalEjemplares: 2,
+                },
+              ]),
+            }),
+          }),
+        }),
+      });
+
+      const repo = await createRepositoryWithMockDb({ select: selectMock });
+      const result = await repo.findDistinctLocations();
+
+      expect(selectMock).toHaveBeenCalledTimes(1);
+      expect(result.pasillos).toEqual(['Pasillo A-1', 'Pasillo B-2']);
+      expect(result.estantes).toEqual(['Estante 1', 'Estante 2', 'Estante 4']);
+      expect(result.estantesPorPasillo).toEqual({
+        'Pasillo A-1': ['Estante 1', 'Estante 2'],
+        'Pasillo B-2': ['Estante 4'],
+      });
+      expect(result.niveles).toEqual(['Nivel A', 'Nivel B']);
+      expect(result.ubicaciones).toHaveLength(3);
     });
   });
 });

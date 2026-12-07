@@ -26,6 +26,7 @@ import {
   type ConfiguracionSistemaRecord,
   type EjemplarRecord,
   type EstadoPrestamo,
+  type LibroRecord,
   type MultaRecord,
   type PrestamoRecord,
   type RolUsuario,
@@ -265,6 +266,7 @@ export class MultasRepository {
     | {
         prestamo: PrestamoRecord;
         ejemplar: EjemplarRecord;
+        libro?: Pick<LibroRecord, 'id' | 'costoEstimado'>;
       }
     | undefined
   > {
@@ -272,9 +274,14 @@ export class MultasRepository {
       .select({
         prestamo: prestamos,
         ejemplar: ejemplares,
+        libro: {
+          id: libros.id,
+          costoEstimado: libros.costoEstimado,
+        },
       })
       .from(prestamos)
       .innerJoin(ejemplares, eq(prestamos.ejemplarId, ejemplares.id))
+      .innerJoin(libros, eq(ejemplares.libroId, libros.id))
       .where(eq(prestamos.id, prestamoId))
       .limit(1);
 

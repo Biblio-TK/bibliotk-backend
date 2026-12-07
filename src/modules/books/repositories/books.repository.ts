@@ -48,7 +48,15 @@ export interface CreateBookMetadataInput {
   portadaUrl: string | null;
   formato?: FormatoMaterial;
   urlRecursoDigital?: string | null;
+  costoEstimado?: string | null;
   extraidoDeApi?: boolean;
+}
+
+export interface CopyLocationInput {
+  signaturaTopografica: string;
+  pasillo: string;
+  estante: string;
+  nivelRepisa: string | null;
 }
 
 export interface CreateCopiesBatchInput {
@@ -57,6 +65,7 @@ export interface CreateCopiesBatchInput {
   pasillo: string;
   estante: string;
   nivelRepisa?: string | null;
+  ubicaciones?: CopyLocationInput[];
   adquisicion: TipoAdquisicion;
   costoEstimado?: string | null;
   donadorOProveedor?: string | null;
@@ -86,6 +95,7 @@ export interface BookSummaryRecord {
   urlRecursoDigital: string | null;
   categoriaId: number | null;
   categoria: string | null;
+  costoEstimado: string | null;
   extraidoDeApi: boolean;
   registradoPorId: string | null;
   createdAt: Date;
@@ -129,6 +139,22 @@ export interface UpdateBookMetadataChanges {
   formato?: FormatoMaterial;
   urlRecursoDigital?: string | null;
   categoria?: string | null;
+  costoEstimado?: string | null;
+}
+
+export interface PhysicalLocationItem {
+  pasillo: string;
+  estante: string;
+  nivelRepisa: string | null;
+  totalEjemplares: number;
+}
+
+export interface BookLocationsResult {
+  pasillos: string[];
+  estantes: string[];
+  estantesPorPasillo: Record<string, string[]>;
+  niveles: string[];
+  ubicaciones: PhysicalLocationItem[];
 }
 
 export interface RetireBookResult {
@@ -234,6 +260,7 @@ export class BooksRepository {
         urlRecursoDigital: libros.urlRecursoDigital,
         categoriaId: libros.categoriaId,
         categoria: categorias.nombre,
+        costoEstimado: libros.costoEstimado,
         extraidoDeApi: libros.extraidoDeApi,
         registradoPorId: libros.registradoPorId,
         createdAt: libros.createdAt,
@@ -279,6 +306,7 @@ export class BooksRepository {
         urlRecursoDigital: libros.urlRecursoDigital,
         categoriaId: libros.categoriaId,
         categoria: categorias.nombre,
+        costoEstimado: libros.costoEstimado,
         extraidoDeApi: libros.extraidoDeApi,
         registradoPorId: libros.registradoPorId,
         createdAt: libros.createdAt,
@@ -353,6 +381,24 @@ export class BooksRepository {
         if (existing) {
           targetBook = existing;
           reusedExistingBook = true;
+
+          if (
+            input.book.costoEstimado !== undefined &&
+            input.book.costoEstimado !== null &&
+            input.book.costoEstimado !== existing.costoEstimado
+          ) {
+            const [updatedExisting] = await tx
+              .update(libros)
+              .set({
+                costoEstimado: input.book.costoEstimado,
+                updatedAt: new Date(),
+              })
+              .where(eq(libros.id, existing.id))
+              .returning();
+            if (updatedExisting) {
+              targetBook = updatedExisting;
+            }
+          }
         }
       }
 
@@ -380,6 +426,7 @@ export class BooksRepository {
             formato: input.book.formato ?? 'FISICO',
             urlRecursoDigital: input.book.urlRecursoDigital ?? null,
             categoriaId,
+            costoEstimado: input.book.costoEstimado ?? null,
             extraidoDeApi: input.book.extraidoDeApi ?? false,
             registradoPorId,
           })
@@ -419,21 +466,35 @@ export class BooksRepository {
         }
       }
 
+      const resolvedCostoEstimado =
+        input.book.costoEstimado ??
+        targetBook.costoEstimado ??
+        input.copiesBatch.costoEstimado ??
+        null;
+
       const copiesPayload: NuevoEjemplarRecord[] =
-        input.copiesBatch.codigosInventario.map((codigoInventario) => ({
-          libroId: targetBook.id,
-          codigoInventario,
-          signaturaTopografica: input.copiesBatch.signaturaTopografica,
-          pasillo: input.copiesBatch.pasillo,
-          estante: input.copiesBatch.estante,
-          nivelRepisa: input.copiesBatch.nivelRepisa ?? null,
-          adquisicion: input.copiesBatch.adquisicion,
-          costoEstimado: input.copiesBatch.costoEstimado ?? null,
-          donadorOProveedor: input.copiesBatch.donadorOProveedor ?? null,
-          estado: 'DISPONIBLE',
-          observacionesCondicion: input.copiesBatch.observacionesCondicion,
-          registradoPorId,
-        }));
+        input.copiesBatch.codigosInventario.map((codigoInventario, idx) => {
+          const ubicacion = input.copiesBatch.ubicaciones?.[idx];
+          return {
+            libroId: targetBook.id,
+            codigoInventario,
+            signaturaTopografica:
+              ubicacion?.signaturaTopografica ??
+              input.copiesBatch.signaturaTopografica,
+            pasillo: ubicacion?.pasillo ?? input.copiesBatch.pasillo,
+            estante: ubicacion?.estante ?? input.copiesBatch.estante,
+            nivelRepisa:
+              ubicacion !== undefined
+                ? ubicacion.nivelRepisa
+                : (input.copiesBatch.nivelRepisa ?? null),
+            adquisicion: input.copiesBatch.adquisicion,
+            costoEstimado: resolvedCostoEstimado,
+            donadorOProveedor: input.copiesBatch.donadorOProveedor ?? null,
+            estado: 'DISPONIBLE',
+            observacionesCondicion: input.copiesBatch.observacionesCondicion,
+            registradoPorId,
+          };
+        });
 
       const insertedCopies = await tx
         .insert(ejemplares)
@@ -485,6 +546,7 @@ export class BooksRepository {
           urlRecursoDigital: targetBook.urlRecursoDigital,
           categoriaId: targetBook.categoriaId,
           categoria: resolvedCategoria,
+          costoEstimado: targetBook.costoEstimado,
           extraidoDeApi: targetBook.extraidoDeApi,
           registradoPorId: targetBook.registradoPorId,
           createdAt: targetBook.createdAt,
@@ -595,6 +657,7 @@ export class BooksRepository {
         urlRecursoDigital: libros.urlRecursoDigital,
         categoriaId: libros.categoriaId,
         categoria: categorias.nombre,
+        costoEstimado: libros.costoEstimado,
         extraidoDeApi: libros.extraidoDeApi,
         registradoPorId: libros.registradoPorId,
         createdAt: libros.createdAt,
@@ -744,6 +807,7 @@ export class BooksRepository {
           urlRecursoDigital: libros.urlRecursoDigital,
           categoriaId: libros.categoriaId,
           categoria: categorias.nombre,
+          costoEstimado: libros.costoEstimado,
           extraidoDeApi: libros.extraidoDeApi,
           registradoPorId: libros.registradoPorId,
           createdAt: libros.createdAt,
@@ -839,6 +903,9 @@ export class BooksRepository {
       if (resolvedCategoriaId !== undefined) {
         updatePayload.categoriaId = resolvedCategoriaId;
       }
+      if (changes.costoEstimado !== undefined) {
+        updatePayload.costoEstimado = changes.costoEstimado;
+      }
 
       const [updatedBook] = await tx
         .update(libros)
@@ -921,6 +988,7 @@ export class BooksRepository {
           formato: bookBefore.formato,
           urlRecursoDigital: bookBefore.urlRecursoDigital,
           categoria: bookBefore.categoria,
+          costoEstimado: bookBefore.costoEstimado,
         },
         datosNuevos: {
           isbn: summaryAfter.isbn,
@@ -937,6 +1005,7 @@ export class BooksRepository {
           formato: summaryAfter.formato,
           urlRecursoDigital: summaryAfter.urlRecursoDigital,
           categoria: summaryAfter.categoria,
+          costoEstimado: summaryAfter.costoEstimado,
         },
         detallesAdicionales: `Ficha bibliográfica "${summaryAfter.titulo}" actualizada.`,
         direccionIp: auditoria?.direccionIp ?? null,
@@ -974,6 +1043,7 @@ export class BooksRepository {
           urlRecursoDigital: libros.urlRecursoDigital,
           categoriaId: libros.categoriaId,
           categoria: categorias.nombre,
+          costoEstimado: libros.costoEstimado,
           extraidoDeApi: libros.extraidoDeApi,
           registradoPorId: libros.registradoPorId,
           createdAt: libros.createdAt,
@@ -1053,5 +1123,79 @@ export class BooksRepository {
         },
       };
     });
+  }
+
+  /**
+   * Obtiene todas las ubicaciones físicas distintas (pasillo, estante, nivelRepisa)
+   * y sus agrupaciones en una sola consulta SQL.
+   */
+  async findDistinctLocations(): Promise<BookLocationsResult> {
+    const pasilloExpr = sql<string>`TRIM(${ejemplares.pasillo})`;
+    const estanteExpr = sql<string>`TRIM(${ejemplares.estante})`;
+    const nivelExpr = sql<
+      string | null
+    >`NULLIF(TRIM(COALESCE(${ejemplares.nivelRepisa}, '')), '')`;
+
+    const rows = await this.db
+      .select({
+        pasillo: pasilloExpr,
+        estante: estanteExpr,
+        nivelRepisa: nivelExpr,
+        totalEjemplares: sql<number>`CAST(COUNT(*) AS INTEGER)`,
+      })
+      .from(ejemplares)
+      .where(and(sql`${pasilloExpr} <> ''`, sql`${estanteExpr} <> ''`))
+      .groupBy(pasilloExpr, estanteExpr, nivelExpr)
+      .orderBy(
+        asc(pasilloExpr),
+        asc(estanteExpr),
+        sql`${nivelExpr} ASC NULLS LAST`,
+      );
+
+    const pasillosSet = new Set<string>();
+    const estantesSet = new Set<string>();
+    const nivelesSet = new Set<string>();
+    const estantesPorPasilloMap = new Map<string, Set<string>>();
+
+    const ubicaciones: PhysicalLocationItem[] = rows.map((row) => {
+      pasillosSet.add(row.pasillo);
+      estantesSet.add(row.estante);
+      if (row.nivelRepisa) {
+        nivelesSet.add(row.nivelRepisa);
+      }
+
+      let estantesDelPasillo = estantesPorPasilloMap.get(row.pasillo);
+      if (!estantesDelPasillo) {
+        estantesDelPasillo = new Set<string>();
+        estantesPorPasilloMap.set(row.pasillo, estantesDelPasillo);
+      }
+      estantesDelPasillo.add(row.estante);
+
+      return {
+        pasillo: row.pasillo,
+        estante: row.estante,
+        nivelRepisa: row.nivelRepisa ?? null,
+        totalEjemplares: Number(row.totalEjemplares ?? 0),
+      };
+    });
+
+    const estantesPorPasillo: Record<string, string[]> = {};
+    for (const [pasillo, estantes] of estantesPorPasilloMap.entries()) {
+      estantesPorPasillo[pasillo] = Array.from(estantes).sort((a, b) =>
+        a.localeCompare(b, 'es'),
+      );
+    }
+
+    return {
+      pasillos: Array.from(pasillosSet).sort((a, b) =>
+        a.localeCompare(b, 'es'),
+      ),
+      estantes: Array.from(estantesSet).sort((a, b) =>
+        a.localeCompare(b, 'es'),
+      ),
+      estantesPorPasillo,
+      niveles: Array.from(nivelesSet).sort((a, b) => a.localeCompare(b, 'es')),
+      ubicaciones,
+    };
   }
 }

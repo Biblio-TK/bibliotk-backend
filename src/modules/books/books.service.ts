@@ -19,7 +19,9 @@ import type { IsbnLookupResult } from './interfaces/external-isbn.interface';
 import { IsbnMetadataProvider } from './providers/isbn-metadata.provider';
 import {
   BooksRepository,
+  type BookLocationsResult,
   type BookSummaryRecord,
+  type CopyLocationInput,
   type CreatedBookBatchResult,
   type InventoryBookItem,
   type RetireBookResult,
@@ -74,6 +76,7 @@ export class BooksService {
             numeroPaginas: localBook.numeroPaginas,
             descripcion: localBook.descripcion,
             portadaUrl: localBook.portadaUrl,
+            costoEstimado: localBook.costoEstimado,
           },
         };
       }
@@ -113,6 +116,46 @@ export class BooksService {
       dto.cantidadCopias,
     );
 
+    const signaturaBase = dto.signaturaTopografica?.trim() ?? '';
+    const pasilloBase = dto.pasillo?.trim() ?? '';
+    const estanteBase = dto.estante?.trim() ?? '';
+    const nivelBase = dto.nivelRepisa?.trim() ?? null;
+
+    let ubicacionesResueltas: CopyLocationInput[] | undefined;
+
+    if (dto.ubicacionesEjemplares && dto.ubicacionesEjemplares.length > 0) {
+      if (dto.ubicacionesEjemplares.length !== dto.cantidadCopias) {
+        throw new BadRequestException(
+          'La cantidad de elementos en ubicacionesEjemplares debe coincidir exactamente con cantidadCopias.',
+        );
+      }
+
+      ubicacionesResueltas = dto.ubicacionesEjemplares.map((item, idx) => {
+        const signatura = item.signaturaTopografica?.trim() || signaturaBase;
+        const pasillo = item.pasillo?.trim();
+        const estante = item.estante?.trim();
+
+        if (!pasillo || !estante || !signatura) {
+          throw new BadRequestException(
+            `La ubicación del ejemplar #${idx + 1} requiere pasillo, estante y signatura topográfica válidos.`,
+          );
+        }
+
+        return {
+          pasillo,
+          estante,
+          nivelRepisa: item.nivelRepisa?.trim() || nivelBase || null,
+          signaturaTopografica: signatura,
+        };
+      });
+    } else if (!pasilloBase || !estanteBase || !signaturaBase) {
+      throw new BadRequestException(
+        'Debe proporcionar pasillo, estante y signatura topográfica válidos.',
+      );
+    }
+
+    const primeraUbicacion = ubicacionesResueltas?.[0];
+
     try {
       return await this.booksRepository.createBookAndCopiesTransaction({
         book: {
@@ -130,14 +173,19 @@ export class BooksService {
           portadaUrl: resolvedPortadaUrl,
           formato: dto.formato ?? 'FISICO',
           urlRecursoDigital: dto.urlRecursoDigital?.trim() ?? null,
+          costoEstimado: dto.costoEstimado ?? null,
           extraidoDeApi: dto.extraidoDeApi ?? false,
         },
         copiesBatch: {
           codigosInventario,
-          signaturaTopografica: dto.signaturaTopografica.trim(),
-          pasillo: dto.pasillo.trim(),
-          estante: dto.estante.trim(),
-          nivelRepisa: dto.nivelRepisa?.trim() ?? null,
+          signaturaTopografica:
+            primeraUbicacion?.signaturaTopografica ?? signaturaBase,
+          pasillo: primeraUbicacion?.pasillo ?? pasilloBase,
+          estante: primeraUbicacion?.estante ?? estanteBase,
+          nivelRepisa: primeraUbicacion
+            ? primeraUbicacion.nivelRepisa
+            : nivelBase,
+          ubicaciones: ubicacionesResueltas,
           adquisicion: dto.adquisicion,
           costoEstimado: dto.costoEstimado ?? null,
           donadorOProveedor: dto.donadorOProveedor?.trim() ?? null,
@@ -182,6 +230,13 @@ export class BooksService {
         totalPages,
       },
     };
+  }
+
+  /**
+   * Consulta en una sola operación las ubicaciones físicas registradas en el inventario.
+   */
+  async getLocations(): Promise<BookLocationsResult> {
+    return this.booksRepository.findDistinctLocations();
   }
 
   async updateCopyStatus(
@@ -294,6 +349,9 @@ export class BooksService {
     }
     if (dto.categoria !== undefined) {
       changes.categoria = dto.categoria?.trim() ?? null;
+    }
+    if (dto.costoEstimado !== undefined) {
+      changes.costoEstimado = dto.costoEstimado;
     }
 
     if (Object.keys(changes).length === 0) {

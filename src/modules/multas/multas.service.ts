@@ -154,12 +154,14 @@ export class MultasService implements OnApplicationBootstrap {
       );
     }
 
-    const { prestamo, ejemplar } = registro;
+    const { prestamo, ejemplar, libro } = registro;
     let montoNumerico = dto.monto;
 
     if (montoNumerico === undefined || montoNumerico === null) {
-      if (dto.motivo === 'PERDIDA_MATERIAL' && ejemplar.costoEstimado) {
-        const costoParseado = Number(ejemplar.costoEstimado);
+      const costoReferencia =
+        libro?.costoEstimado ?? ejemplar.costoEstimado ?? null;
+      if (dto.motivo === 'PERDIDA_MATERIAL' && costoReferencia) {
+        const costoParseado = Number(costoReferencia);
         if (Number.isFinite(costoParseado) && costoParseado > 0) {
           montoNumerico = costoParseado;
         }
@@ -174,7 +176,7 @@ export class MultasService implements OnApplicationBootstrap {
     ) {
       throw new BadRequestException(
         dto.motivo === 'PERDIDA_MATERIAL'
-          ? 'El ejemplar no cuenta con un costo_estimado registrado; debe especificar el monto de reposición para la multa por pérdida de material.'
+          ? 'El libro/ejemplar no cuenta con un costo_estimado registrado; debe especificar el monto de reposición para la multa por pérdida de material.'
           : 'Es obligatorio especificar un monto mayor a 0 para registrar una sanción por daño al material.',
       );
     }
