@@ -341,7 +341,7 @@ export class PrestamosController {
     operationId: 'renovarPrestamo',
     summary: 'Renovar plazo de un préstamo activo',
     description:
-      'Extiende la fecha límite de entrega de un préstamo activo sumando los días autorizados del lector, siempre que no esté vencido ni supere el máximo de renovaciones.',
+      'Extiende la fecha límite de entrega de un préstamo activo sumando los días autorizados del lector, únicamente dentro de los últimos 3 días previos al vencimiento (estatus POR_VENCER), sin multas pendientes y respetando el límite de renovaciones (1 por defecto).',
   })
   @ApiOkResponse({
     description: 'Préstamo renovado exitosamente.',
@@ -356,7 +356,7 @@ export class PrestamosController {
   })
   @ApiConflictResponse({
     description:
-      'El préstamo no está activo, ya venció o alcanzó el límite máximo de renovaciones.',
+      'El préstamo no está activo, ya venció, aún está fuera de la ventana de 3 días previos al vencimiento o alcanzó el límite máximo de renovaciones.',
   })
   async renovarPrestamo(
     @Param() params: PrestamoIdParamDto,

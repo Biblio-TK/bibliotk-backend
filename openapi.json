@@ -2687,7 +2687,7 @@
     },
     "/prestamos/{id}/renovar": {
       "patch": {
-        "description": "Extiende la fecha límite de entrega de un préstamo activo sumando los días autorizados del lector, siempre que no esté vencido ni supere el máximo de renovaciones.",
+        "description": "Extiende la fecha límite de entrega de un préstamo activo sumando los días autorizados del lector, únicamente dentro de los últimos 3 días previos al vencimiento (estatus POR_VENCER), sin multas pendientes y respetando el límite de renovaciones (1 por defecto).",
         "operationId": "renovarPrestamo",
         "parameters": [
           {
@@ -2720,7 +2720,7 @@
             "description": "Préstamo no encontrado."
           },
           "409": {
-            "description": "El préstamo no está activo, ya venció o alcanzó el límite máximo de renovaciones."
+            "description": "El préstamo no está activo, ya venció, aún está fuera de la ventana de 3 días previos al vencimiento o alcanzó el límite máximo de renovaciones."
           }
         },
         "security": [
@@ -7659,7 +7659,24 @@
           "renovacionesDisponibles": {
             "type": "number",
             "description": "Número de renovaciones restantes disponibles para este préstamo.",
-            "example": 2
+            "example": 1
+          },
+          "puedeRenovarse": {
+            "type": "boolean",
+            "description": "Indica si el préstamo puede renovarse en este momento (estado ACTIVO, dentro de los últimos 3 días previos al vencimiento y con renovaciones disponibles).",
+            "example": false
+          },
+          "fechaHabilitacionRenovacion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Fecha y hora (ISO 8601) a partir de la cual se habilita la ventana de renovación (3 días antes de `fechaLimite`), o null si ya venció, finalizó o agotó renovaciones.",
+            "example": "2026-11-21T18:00:00.000Z"
+          },
+          "motivoNoRenovable": {
+            "type": "string",
+            "nullable": true,
+            "description": "Explicación legible de por qué el préstamo no es renovable actualmente, o null cuando `puedeRenovarse` es true.",
+            "example": "Disponible a partir del 21/11/2026 (últimos 3 días previos al vencimiento)."
           },
           "devueltoConDanos": {
             "type": "boolean",
@@ -7715,6 +7732,9 @@
           "diasRetraso",
           "renovacionesUsadas",
           "renovacionesDisponibles",
+          "puedeRenovarse",
+          "fechaHabilitacionRenovacion",
+          "motivoNoRenovable",
           "devueltoConDanos",
           "notasDevolucion",
           "creadoOffline",

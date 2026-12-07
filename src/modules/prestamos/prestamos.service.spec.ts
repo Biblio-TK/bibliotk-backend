@@ -174,7 +174,7 @@ describe('PrestamosService', () => {
         montoMultaDiaria: 15,
         diasPrestamoDefault: 14,
         maxLibrosDefault: 3,
-        maxRenovaciones: 2,
+        maxRenovaciones: 1,
       }),
       findEjemplarByIdentifier: jest.fn().mockResolvedValue({
         ejemplar: mockEjemplar,
@@ -553,18 +553,84 @@ describe('PrestamosService', () => {
   });
 
   describe('renovarPrestamo (RF-10)', () => {
-    it('debe extender fechaLimite e incrementar renovacionesUsadas cuando está en tiempo', async () => {
-      const prestamoInicial = buildMockPrestamoRecord({
+    it('debe rechazar con 409 ConflictException y código RENOVACION_FUERA_DE_VENTANA si aún faltan más de 3 días para vencer', async () => {
+      const fechaLimiteLejana = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
+      const fechaHabilitacionEsperada = new Date(
+        fechaLimiteLejana.getTime() - 3 * 24 * 60 * 60 * 1000,
+      ).toISOString();
+      const prestamoTemprano = buildMockPrestamoRecord({
+        fechaLimite: fechaLimiteLejana,
         renovacionesUsadas: 0,
       });
 
-      repository.findDetailedById.mockResolvedValueOnce({
-        prestamo: prestamoInicial,
-        lector: mockLector,
-        ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
-        libro: mockLibro,
-        autor: 'Robert C. Martin',
+      repository.findDetailedById
+        .mockResolvedValueOnce({
+          prestamo: prestamoTemprano,
+          lector: mockLector,
+          ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
+          libro: mockLibro,
+          autor: 'Robert C. Martin',
+        })
+        .mockResolvedValueOnce({
+          prestamo: prestamoTemprano,
+          lector: mockLector,
+          ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
+          libro: mockLibro,
+          autor: 'Robert C. Martin',
+        });
+
+      const detalle = await service.obtenerPrestamoPorId(
+        prestamoTemprano.id,
+        lectorActor,
+      );
+      expect(detalle.estatusVigencia).toBe('EN_TIEMPO');
+      expect(detalle.puedeRenovarse).toBe(false);
+      expect(detalle.fechaHabilitacionRenovacion).toBe(
+        fechaHabilitacionEsperada,
+      );
+      expect(detalle.motivoNoRenovable).toContain('Disponible a partir del');
+
+      let errorCapturado: unknown;
+      try {
+        await service.renovarPrestamo(prestamoTemprano.id, lectorActor);
+      } catch (err: unknown) {
+        errorCapturado = err;
+      }
+
+      expect(errorCapturado).toBeInstanceOf(ConflictException);
+      expect((errorCapturado as ConflictException).getResponse()).toEqual(
+        expect.objectContaining({
+          code: 'RENOVACION_FUERA_DE_VENTANA',
+          fechaHabilitacionRenovacion: fechaHabilitacionEsperada,
+        }),
+      );
+      expect(repository.renovarPrestamoEnTransaccion).not.toHaveBeenCalled();
+    });
+
+    it('debe extender fechaLimite e incrementar renovacionesUsadas a 1 cuando está dentro de la ventana POR_VENCER (últimos 3 días)', async () => {
+      const fechaLimitePorVencer = new Date(
+        Date.now() + 2 * 24 * 60 * 60 * 1000,
+      );
+      const prestamoInicial = buildMockPrestamoRecord({
+        fechaLimite: fechaLimitePorVencer,
+        renovacionesUsadas: 0,
       });
+
+      repository.findDetailedById
+        .mockResolvedValueOnce({
+          prestamo: prestamoInicial,
+          lector: mockLector,
+          ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
+          libro: mockLibro,
+          autor: 'Robert C. Martin',
+        })
+        .mockResolvedValueOnce({
+          prestamo: prestamoInicial,
+          lector: mockLector,
+          ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
+          libro: mockLibro,
+          autor: 'Robert C. Martin',
+        });
 
       repository.renovarPrestamoEnTransaccion.mockImplementationOnce((input) =>
         Promise.resolve({
@@ -574,18 +640,31 @@ describe('PrestamosService', () => {
         }),
       );
 
+      const antes = await service.obtenerPrestamoPorId(
+        prestamoInicial.id,
+        lectorActor,
+      );
+      expect(antes.estatusVigencia).toBe('POR_VENCER');
+      expect(antes.puedeRenovarse).toBe(true);
+      expect(antes.motivoNoRenovable).toBeNull();
+
       const result = await service.renovarPrestamo(
         prestamoInicial.id,
         lectorActor,
       );
 
       expect(result.renovacionesUsadas).toBe(1);
-      expect(result.renovacionesDisponibles).toBe(1);
+      expect(result.renovacionesDisponibles).toBe(0);
+      expect(result.puedeRenovarse).toBe(false);
+      expect(result.motivoNoRenovable).toBe(
+        'Ya utilizaste tu única renovación permitida para este préstamo.',
+      );
     });
 
-    it('debe rechazar con ConflictException cuando ya alcanzó MAX_RENOVACIONES', async () => {
+    it('debe rechazar con ConflictException cuando ya fue renovado 1 vez (MAX_RENOVACIONES = 1)', async () => {
       const prestamoAgotado = buildMockPrestamoRecord({
-        renovacionesUsadas: 2,
+        fechaLimite: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
+        renovacionesUsadas: 1,
       });
 
       repository.findDetailedById.mockResolvedValueOnce({
@@ -598,6 +677,44 @@ describe('PrestamosService', () => {
 
       await expect(
         service.renovarPrestamo(prestamoAgotado.id, lectorActor),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('debe rechazar con ConflictException un préstamo vencido y reflejarlo en PrestamoDetalladoDto', async () => {
+      const prestamoVencido = buildMockPrestamoRecord({
+        fechaLimite: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+        renovacionesUsadas: 0,
+      });
+
+      repository.findDetailedById
+        .mockResolvedValueOnce({
+          prestamo: prestamoVencido,
+          lector: mockLector,
+          ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
+          libro: mockLibro,
+          autor: 'Robert C. Martin',
+        })
+        .mockResolvedValueOnce({
+          prestamo: prestamoVencido,
+          lector: mockLector,
+          ejemplar: { ...mockEjemplar, estado: 'PRESTADO' },
+          libro: mockLibro,
+          autor: 'Robert C. Martin',
+        });
+
+      const detalle = await service.obtenerPrestamoPorId(
+        prestamoVencido.id,
+        lectorActor,
+      );
+      expect(detalle.estatusVigencia).toBe('VENCIDO');
+      expect(detalle.puedeRenovarse).toBe(false);
+      expect(detalle.fechaHabilitacionRenovacion).toBeNull();
+      expect(detalle.motivoNoRenovable).toBe(
+        'El préstamo se encuentra vencido y no puede renovarse.',
+      );
+
+      await expect(
+        service.renovarPrestamo(prestamoVencido.id, lectorActor),
       ).rejects.toThrow(ConflictException);
     });
 

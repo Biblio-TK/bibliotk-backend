@@ -284,7 +284,7 @@ export class PrestamosRepository {
       montoMultaDiaria: 15,
       diasPrestamoDefault: 14,
       maxLibrosDefault: 3,
-      maxRenovaciones: 2,
+      maxRenovaciones: 1,
     };
 
     const rows = await this.db
