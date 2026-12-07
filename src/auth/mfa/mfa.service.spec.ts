@@ -346,12 +346,64 @@ describe('MfaService', () => {
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it('no exige prueba si MFA no es obligatorio para el usuario', async () => {
+    it('rechaza cualquier acción sensible con MFA_NOT_CONFIGURED cuando MFA_ENFORCED=false y el usuario no tiene MFA habilitado', async () => {
       config.MFA_ENFORCED = false;
       repo.findCredencial.mockResolvedValue(undefined);
       await expect(
         service.consumirPruebaStepUp(undefined, actor, 'MULTA_CONDONAR', 'm'),
+      ).rejects.toMatchObject({
+        response: { statusCode: 403, code: 'MFA_NOT_CONFIGURED' },
+      });
+
+      repo.findCredencial.mockResolvedValue(credencial({ habilitado: false }));
+      await expect(
+        service.consumirPruebaStepUp('p', actor, 'MULTA_CONDONAR', 'm'),
+      ).rejects.toMatchObject({
+        response: { statusCode: 403, code: 'MFA_NOT_CONFIGURED' },
+      });
+    });
+
+    it('no exige MFA step-up para roles exentos como LECTOR', async () => {
+      await expect(
+        service.consumirPruebaStepUp(
+          undefined,
+          { id: lector.id, rol: 'LECTOR' },
+          'MULTA_CONDONAR',
+          'm',
+        ),
       ).resolves.toBeUndefined();
+      expect(repo.findCredencial).not.toHaveBeenCalled();
+    });
+
+    it('emite MFA_NOT_CONFIGURED en verificarSegundoFactor y emitirPruebaStepUp si el usuario no tiene MFA habilitado', async () => {
+      repo.findCredencial.mockResolvedValue(undefined);
+      await expect(
+        service.verificarSegundoFactor(staff.id, { codigo: '123456' }),
+      ).rejects.toMatchObject({
+        response: { statusCode: 403, code: 'MFA_NOT_CONFIGURED' },
+      });
+
+      await expect(
+        service.emitirPruebaStepUp(actor, {
+          codigo: '123456',
+          accion: 'MULTA_CONDONAR',
+        }),
+      ).rejects.toMatchObject({
+        response: { statusCode: 403, code: 'MFA_NOT_CONFIGURED' },
+      });
+    });
+
+    it('incluye la acción esperada en MFA_REQUIRED cuando tiene MFA habilitado pero falta la prueba', async () => {
+      repo.findCredencial.mockResolvedValue(credencial());
+      await expect(
+        service.consumirPruebaStepUp(undefined, actor, 'MULTA_CONDONAR', 'm-1'),
+      ).rejects.toMatchObject({
+        response: {
+          statusCode: 403,
+          code: 'MFA_REQUIRED',
+          accion: 'MULTA_CONDONAR',
+        },
+      });
     });
   });
 

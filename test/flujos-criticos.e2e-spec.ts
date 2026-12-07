@@ -1,5 +1,11 @@
+import { authenticator } from 'otplib';
 import request from 'supertest';
 import type { LoginResponseDto } from '../src/auth/dto/login-response.dto';
+import type { MfaActivarResponseDto } from '../src/auth/mfa/dto/mfa-activar-response.dto';
+import type {
+  MfaSetupResponseDto,
+  MfaStepUpResponseDto,
+} from '../src/auth/mfa/dto/mfa-responses.dto';
 import type { PaginatedLogsAuditoriaResponseDto } from '../src/modules/auditoria/dto/filtro-logs-auditoria.dto';
 import type {
   CreatedBookBatchResponseDto,
@@ -279,20 +285,75 @@ describe('Flujos Críticos y RBAC (e2e)', () => {
         .send({ nuevoEstado: 'ACTIVO' })
         .expect(403);
 
+      // BIBLIOTECARIO sin MFA configurado es bloqueado con MFA_NOT_CONFIGURED
+      await request(ctx.app.getHttpServer())
+        .patch(`/usuarios/${solicitudUsuarioId}/dictaminar`)
+        .set('Authorization', `Bearer ${bibliotecarioToken}`)
+        .send({ nuevoEstado: 'ACTIVO' })
+        .expect(403)
+        .expect((res) => {
+          expect((res.body as { code?: string }).code).toBe(
+            'MFA_NOT_CONFIGURED',
+          );
+        });
+
+      // BIBLIOTECARIO enrola y activa MFA para poder ejecutar acciones sensibles
+      const mfaSetupRes = await request(ctx.app.getHttpServer())
+        .post('/auth/mfa/setup')
+        .set('Authorization', `Bearer ${bibliotecarioToken}`)
+        .expect(200);
+      const mfaSetupBody = mfaSetupRes.body as MfaSetupResponseDto;
+
+      const mfaActivateRes = await request(ctx.app.getHttpServer())
+        .post('/auth/mfa/activate')
+        .set('Authorization', `Bearer ${bibliotecarioToken}`)
+        .send({ codigo: authenticator.generate(mfaSetupBody.secretoBase32) })
+        .expect(200);
+      const mfaActivateBody = mfaActivateRes.body as MfaActivarResponseDto;
+      bibliotecarioToken = mfaActivateBody.accessToken ?? bibliotecarioToken;
+
+      const stepUpFechaPasadaRes = await request(ctx.app.getHttpServer())
+        .post('/auth/mfa/step-up')
+        .set('Authorization', `Bearer ${bibliotecarioToken}`)
+        .send({
+          codigoRespaldo: mfaActivateBody.codigosRespaldo[0],
+          accion: 'USUARIO_DICTAMINAR',
+          recursoId: solicitudUsuarioId,
+        })
+        .expect(200);
+
       // BIBLIOTECARIO no puede dictaminar con fecha de expiración pasada
       await request(ctx.app.getHttpServer())
         .patch(`/usuarios/${solicitudUsuarioId}/dictaminar`)
         .set('Authorization', `Bearer ${bibliotecarioToken}`)
+        .set(
+          'X-MFA-Proof',
+          (stepUpFechaPasadaRes.body as MfaStepUpResponseDto).mfaProof,
+        )
         .send({
           nuevoEstado: 'ACTIVO',
           fechaExpiracionCredencial: '2020-01-01T00:00:00.000Z',
         })
         .expect(400);
 
+      const stepUpDictamenRes = await request(ctx.app.getHttpServer())
+        .post('/auth/mfa/step-up')
+        .set('Authorization', `Bearer ${bibliotecarioToken}`)
+        .send({
+          codigoRespaldo: mfaActivateBody.codigosRespaldo[1],
+          accion: 'USUARIO_DICTAMINAR',
+          recursoId: solicitudUsuarioId,
+        })
+        .expect(200);
+
       // BIBLIOTECARIO dictamina cuenta a ACTIVO y emite QR
       const dictamenRes = await request(ctx.app.getHttpServer())
         .patch(`/usuarios/${solicitudUsuarioId}/dictaminar`)
         .set('Authorization', `Bearer ${bibliotecarioToken}`)
+        .set(
+          'X-MFA-Proof',
+          (stepUpDictamenRes.body as MfaStepUpResponseDto).mfaProof,
+        )
         .send({
           nuevoEstado: 'ACTIVO',
           fechaExpiracionCredencial: '2028-12-31T23:59:59.000Z',

@@ -230,7 +230,7 @@ export class MfaService {
     const usuario = await this.obtenerUsuarioActivo(userId);
     const cred = await this.mfaRepository.findCredencial(userId);
     if (!cred?.habilitado) {
-      throw new ForbiddenException('El usuario no tiene MFA habilitado.');
+      throw this.mfaNoConfigurado();
     }
     this.asegurarNoBloqueado(cred.bloqueadoHasta);
 
@@ -295,7 +295,8 @@ export class MfaService {
 
   /**
    * Valida y consume una prueba step-up. Lanza `ForbiddenException` con
-   * `code: 'MFA_REQUIRED'` si no es válida.
+   * `code: 'MFA_NOT_CONFIGURED'` si el usuario no tiene MFA habilitado, o
+   * `code: 'MFA_REQUIRED'` si la prueba falta o no es válida.
    */
   async consumirPruebaStepUp(
     proof: string | undefined,
@@ -304,12 +305,17 @@ export class MfaService {
     recursoId: string | undefined,
     meta: RequestMetadata = {},
   ): Promise<void> {
-    if (!(await this.esObligatorio(actor))) {
+    if (!this.aplicaARol(actor.rol)) {
       return;
+    }
+    const cred = await this.mfaRepository.findCredencial(actor.id);
+    if (!cred?.habilitado) {
+      throw this.mfaNoConfigurado();
     }
     if (!proof) {
       throw this.mfaRequerido(
         'Esta acción requiere verificación MFA (encabezado X-MFA-Proof).',
+        accion,
       );
     }
 
@@ -317,7 +323,7 @@ export class MfaService {
     try {
       payload = await this.verificarToken(proof, ['step_up']);
     } catch {
-      throw this.mfaRequerido('La prueba MFA es inválida o expiró.');
+      throw this.mfaRequerido('La prueba MFA es inválida o expiró.', accion);
     }
 
     if (
@@ -329,6 +335,7 @@ export class MfaService {
     ) {
       throw this.mfaRequerido(
         'La prueba MFA no corresponde a esta acción o recurso.',
+        accion,
       );
     }
 
@@ -338,7 +345,7 @@ export class MfaService {
       new Date(payload.exp * 1000),
     );
     if (!consumida) {
-      throw this.mfaRequerido('La prueba MFA ya fue utilizada.');
+      throw this.mfaRequerido('La prueba MFA ya fue utilizada.', accion);
     }
 
     await this.logsRepository.create({
@@ -362,7 +369,7 @@ export class MfaService {
     const usuario = await this.obtenerUsuarioActivo(userId);
     const cred = await this.mfaRepository.findCredencial(userId);
     if (!cred?.habilitado) {
-      throw new ForbiddenException('El usuario no tiene MFA habilitado.');
+      throw this.mfaNoConfigurado();
     }
     const codigos = await this.generarCodigosRespaldo(userId);
     await this.log(
@@ -535,10 +542,24 @@ export class MfaService {
     return usuario;
   }
 
-  private mfaRequerido(message: string): ForbiddenException {
+  private mfaNoConfigurado(
+    message = 'Debes configurar la autenticación de dos factores (MFA) antes de realizar esta acción sensible.',
+  ): ForbiddenException {
+    return new ForbiddenException({
+      statusCode: 403,
+      code: 'MFA_NOT_CONFIGURED',
+      message,
+    });
+  }
+
+  private mfaRequerido(
+    message: string,
+    accion?: AccionMfa,
+  ): ForbiddenException {
     return new ForbiddenException({
       statusCode: 403,
       code: 'MFA_REQUIRED',
+      ...(accion ? { accion } : {}),
       message,
     });
   }
