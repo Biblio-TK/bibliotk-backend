@@ -234,7 +234,7 @@ describe('AutoprestamoService', () => {
         montoMultaDiaria: 15,
         diasPrestamoDefault: 14,
         maxLibrosDefault: 3,
-        maxRenovaciones: 2,
+        maxRenovaciones: 1,
       }),
       findEjemplarByIdentifier: jest
         .fn()

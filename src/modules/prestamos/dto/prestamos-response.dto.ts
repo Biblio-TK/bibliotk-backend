@@ -197,9 +197,27 @@ export class PrestamoDetalladoDto {
 
   /**
    * Número de renovaciones restantes disponibles para este préstamo.
-   * @example 2
+   * @example 1
    */
   renovacionesDisponibles!: number;
+
+  /**
+   * Indica si el préstamo puede renovarse en este momento (estado ACTIVO, dentro de los últimos 3 días previos al vencimiento y con renovaciones disponibles).
+   * @example false
+   */
+  puedeRenovarse!: boolean;
+
+  /**
+   * Fecha y hora (ISO 8601) a partir de la cual se habilita la ventana de renovación (3 días antes de `fechaLimite`), o null si ya venció, finalizó o agotó renovaciones.
+   * @example '2026-11-21T18:00:00.000Z'
+   */
+  fechaHabilitacionRenovacion!: string | null;
+
+  /**
+   * Explicación legible de por qué el préstamo no es renovable actualmente, o null cuando `puedeRenovarse` es true.
+   * @example 'Disponible a partir del 21/11/2026 (últimos 3 días previos al vencimiento).'
+   */
+  motivoNoRenovable!: string | null;
 
   /**
    * Indica si el ejemplar presentó daños físicos al momento de su devolución.

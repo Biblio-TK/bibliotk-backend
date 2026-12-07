@@ -165,10 +165,10 @@ const SEED_CONFIGURACION: SeedConfigDefinition[] = [
   },
   {
     clave: 'MAX_RENOVACIONES',
-    valor: '2',
+    valor: '1',
     tipoDato: 'NUMBER',
     descripcion:
-      'Cantidad máxima de veces que un alumno puede renovar un préstamo en línea',
+      'Cantidad máxima de veces que un alumno puede renovar un préstamo en línea (1 por préstamo dentro de la ventana previa al vencimiento)',
   },
 ];
 

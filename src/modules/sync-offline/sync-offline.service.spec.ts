@@ -50,7 +50,11 @@ describe('SyncOfflineService', () => {
     diasRestantes: 14,
     diasRetraso: 0,
     renovacionesUsadas: 0,
-    renovacionesDisponibles: 2,
+    renovacionesDisponibles: 1,
+    puedeRenovarse: false,
+    fechaHabilitacionRenovacion: '2026-12-10T10:00:00.000Z',
+    motivoNoRenovable:
+      'Disponible a partir del 10/12/2026 (últimos 3 días previos al vencimiento).',
     devueltoConDanos: false,
     notasDevolucion: null,
     creadoOffline: true,

@@ -60,7 +60,11 @@ describe('PrestamosController', () => {
     diasRestantes: 14,
     diasRetraso: 0,
     renovacionesUsadas: 0,
-    renovacionesDisponibles: 2,
+    renovacionesDisponibles: 1,
+    puedeRenovarse: false,
+    fechaHabilitacionRenovacion: '2026-11-21T18:00:00.000Z',
+    motivoNoRenovable:
+      'Disponible a partir del 21/11/2026 (últimos 3 días previos al vencimiento).',
     devueltoConDanos: false,
     notasDevolucion: null,
     creadoOffline: false,

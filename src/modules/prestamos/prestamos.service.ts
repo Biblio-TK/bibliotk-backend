@@ -412,6 +412,19 @@ export class PrestamosService {
       );
     }
 
+    const fechaHabilitacion = new Date(
+      row.prestamo.fechaLimite.getTime() - DIAS_ALERTA_POR_VENCER * MS_PER_DAY,
+    );
+    if (now.getTime() < fechaHabilitacion.getTime()) {
+      throw new ConflictException({
+        statusCode: 409,
+        error: 'Conflict',
+        code: 'RENOVACION_FUERA_DE_VENTANA',
+        fechaHabilitacionRenovacion: fechaHabilitacion.toISOString(),
+        message: `La renovación solo se habilita dentro de los últimos ${DIAS_ALERTA_POR_VENCER} días previos al vencimiento (disponible a partir del ${this.formatearFechaCorta(fechaHabilitacion)}).`,
+      });
+    }
+
     const diasExtension =
       row.lector.diasPrestamo > 0
         ? row.lector.diasPrestamo
@@ -655,6 +668,33 @@ export class PrestamosService {
         ? Math.max(0, maxRenovaciones - prestamo.renovacionesUsadas)
         : 0;
 
+    const fechaHabilitacion = new Date(
+      prestamo.fechaLimite.getTime() - DIAS_ALERTA_POR_VENCER * MS_PER_DAY,
+    );
+
+    let puedeRenovarse = false;
+    let fechaHabilitacionRenovacion: string | null = null;
+    let motivoNoRenovable: string | null = null;
+
+    if (estatusVigencia === 'VENCIDO') {
+      motivoNoRenovable =
+        'El préstamo se encuentra vencido y no puede renovarse.';
+    } else if (prestamo.estado !== 'ACTIVO') {
+      motivoNoRenovable = 'El préstamo ya fue finalizado y no puede renovarse.';
+    } else if (renovacionesDisponibles <= 0) {
+      motivoNoRenovable =
+        maxRenovaciones <= 1
+          ? 'Ya utilizaste tu única renovación permitida para este préstamo.'
+          : `Ya alcanzaste el límite máximo de ${maxRenovaciones} renovaciones para este préstamo.`;
+    } else if (estatusVigencia !== 'POR_VENCER') {
+      fechaHabilitacionRenovacion = fechaHabilitacion.toISOString();
+      motivoNoRenovable = `Disponible a partir del ${this.formatearFechaCorta(fechaHabilitacion)} (últimos ${DIAS_ALERTA_POR_VENCER} días previos al vencimiento).`;
+    } else {
+      puedeRenovarse = true;
+      fechaHabilitacionRenovacion = fechaHabilitacion.toISOString();
+      motivoNoRenovable = null;
+    }
+
     return {
       id: prestamo.id,
       estado: prestamo.estado,
@@ -668,6 +708,9 @@ export class PrestamosService {
       diasRetraso,
       renovacionesUsadas: prestamo.renovacionesUsadas,
       renovacionesDisponibles,
+      puedeRenovarse,
+      fechaHabilitacionRenovacion,
+      motivoNoRenovable,
       devueltoConDanos: prestamo.devueltoConDanos,
       notasDevolucion: prestamo.notasDevolucion,
       creadoOffline: prestamo.creadoOffline,
@@ -776,5 +819,12 @@ export class PrestamosService {
     }
 
     return parsed;
+  }
+
+  private formatearFechaCorta(fecha: Date): string {
+    const dia = String(fecha.getUTCDate()).padStart(2, '0');
+    const mes = String(fecha.getUTCMonth() + 1).padStart(2, '0');
+    const anio = fecha.getUTCFullYear();
+    return `${dia}/${mes}/${anio}`;
   }
 }
