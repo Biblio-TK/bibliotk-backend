@@ -16,3 +16,4 @@ export {
 } from './schema/circulacion.schema';
 export * from './schema/multas-auditoria.schema';
 export * from './schema/mfa.schema';
+export * from './schema/autoprestamo.schema';
