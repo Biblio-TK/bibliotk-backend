@@ -1,5 +1,8 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -10,6 +13,11 @@ import {
   Max,
   MaxLength,
   Min,
+  registerDecorator,
+  ValidateIf,
+  ValidateNested,
+  type ValidationArguments,
+  type ValidationOptions,
 } from 'class-validator';
 import {
   formatoMaterialEnum,
@@ -17,6 +25,97 @@ import {
   type FormatoMaterial,
   type TipoAdquisicion,
 } from '../../../database/schema/books.schema';
+import {
+  IsCostoEstimadoValido,
+  transformarCostoEstimado,
+} from './costo-estimado.validator';
+
+function CoincideConCantidadCopias(validationOptions?: ValidationOptions) {
+  return (target: object, propertyName: string): void => {
+    registerDecorator({
+      name: 'coincideConCantidadCopias',
+      target: target.constructor,
+      propertyName,
+      options: {
+        message:
+          'La cantidad de elementos en ubicacionesEjemplares debe coincidir exactamente con cantidadCopias.',
+        ...validationOptions,
+      },
+      validator: {
+        validate(value: unknown, args: ValidationArguments): boolean {
+          const objeto = args.object as { cantidadCopias?: unknown };
+          return (
+            Array.isArray(value) &&
+            typeof objeto.cantidadCopias === 'number' &&
+            value.length === objeto.cantidadCopias
+          );
+        },
+      },
+    });
+  };
+}
+
+export class CopyLocationItemDto {
+  /**
+   * Pasillo físico asignado al ejemplar individual (`ejemplares.pasillo`).
+   * @example 'Pasillo A-2'
+   */
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString({
+    message: 'El pasillo de cada ejemplar debe ser una cadena de texto.',
+  })
+  @IsNotEmpty({ message: 'El pasillo de cada ejemplar es obligatorio.' })
+  @MaxLength(30)
+  pasillo!: string;
+
+  /**
+   * Estante o mueble asignado al ejemplar individual (`ejemplares.estante`).
+   * @example 'Estante 4'
+   */
+  @Transform(({ value }: { value: unknown }) =>
+    typeof value === 'string' ? value.trim() : value,
+  )
+  @IsString({
+    message: 'El estante de cada ejemplar debe ser una cadena de texto.',
+  })
+  @IsNotEmpty({ message: 'El estante de cada ejemplar es obligatorio.' })
+  @MaxLength(30)
+  estante!: string;
+
+  /**
+   * Nivel o repisa opcional del ejemplar individual (`ejemplares.nivel_repisa`).
+   * @example 'Nivel B'
+   */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => {
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? trimmed : null;
+    }
+    return value;
+  })
+  @IsString()
+  @MaxLength(30)
+  nivelRepisa?: string | null;
+
+  /**
+   * Signatura topográfica específica para el ejemplar (opcional; si se omite se usa la general).
+   * @example 'QA76.73.C153 M37'
+   */
+  @IsOptional()
+  @Transform(({ value }: { value: unknown }) => {
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      return trimmed.length > 0 ? trimmed : null;
+    }
+    return value;
+  })
+  @IsString()
+  @MaxLength(60)
+  signaturaTopografica?: string | null;
+}
 
 export class CreateBookInventoryDto {
   /**
@@ -231,40 +330,63 @@ export class CreateBookInventoryDto {
   extraidoDeApi?: boolean;
 
   /**
-   * Código de clasificación bibliotecaria (`ejemplares.signatura_topografica`).
+   * Código de clasificación bibliotecaria (`ejemplares.signatura_topografica`). Opcional solo cuando todos los ítems de `ubicacionesEjemplares` incluyen `signaturaTopografica`.
    * @example 'QA76.73.C153 M37'
    */
+  @ValidateIf((obj: CreateBookInventoryDto) => {
+    if (
+      !Array.isArray(obj.ubicacionesEjemplares) ||
+      obj.ubicacionesEjemplares.length === 0
+    ) {
+      return true;
+    }
+    return !obj.ubicacionesEjemplares.every(
+      (item) =>
+        typeof item?.signaturaTopografica === 'string' &&
+        item.signaturaTopografica.trim().length > 0,
+    );
+  })
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,
   )
   @IsString()
   @IsNotEmpty({ message: 'La signatura topográfica es obligatoria.' })
   @MaxLength(60)
-  signaturaTopografica!: string;
+  signaturaTopografica?: string;
 
   /**
-   * Pasillo físico donde se ubica el ejemplar dentro del recinto (`ejemplares.pasillo`).
+   * Pasillo físico donde se ubican los ejemplares (`ejemplares.pasillo`). Obligatorio si no se envía `ubicacionesEjemplares`.
    * @example 'Pasillo A-2'
    */
+  @ValidateIf(
+    (obj: CreateBookInventoryDto) =>
+      !Array.isArray(obj.ubicacionesEjemplares) ||
+      obj.ubicacionesEjemplares.length === 0,
+  )
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,
   )
   @IsString()
   @IsNotEmpty({ message: 'El pasillo es obligatorio.' })
   @MaxLength(30)
-  pasillo!: string;
+  pasillo?: string;
 
   /**
-   * Anaquel o mueble específico dentro del pasillo (`ejemplares.estante`).
+   * Anaquel o mueble específico dentro del pasillo (`ejemplares.estante`). Obligatorio si no se envía `ubicacionesEjemplares`.
    * @example 'Estante 4'
    */
+  @ValidateIf(
+    (obj: CreateBookInventoryDto) =>
+      !Array.isArray(obj.ubicacionesEjemplares) ||
+      obj.ubicacionesEjemplares.length === 0,
+  )
   @Transform(({ value }: { value: unknown }) =>
     typeof value === 'string' ? value.trim() : value,
   )
   @IsString()
   @IsNotEmpty({ message: 'El estante es obligatorio.' })
   @MaxLength(30)
-  estante!: string;
+  estante?: string;
 
   /**
    * Nivel o fila de la repisa para localización exacta (`ejemplares.nivel_repisa`).
@@ -292,27 +414,12 @@ export class CreateBookInventoryDto {
   adquisicion!: TipoAdquisicion;
 
   /**
-   * Valor económico de compra o avalúo del ejemplar (`ejemplares.costo_estimado`).
+   * Valor económico de reposición o avalúo por libro (`libros.costo_estimado`), acotado entre $0.00 y $50,000.00 MXN con máximo 2 decimales.
    * @example '450.00'
    */
   @IsOptional()
-  @Transform(({ value }: { value: unknown }) => {
-    if (value === null || value === undefined || value === '') {
-      return null;
-    }
-    if (typeof value === 'number') {
-      return value.toFixed(2);
-    }
-    if (typeof value === 'string') {
-      return value.trim();
-    }
-    return value;
-  })
-  @IsString()
-  @Matches(/^\d+(?:\.\d{1,2})?$/, {
-    message:
-      'El costo estimado debe ser un monto numérico positivo (hasta 2 decimales).',
-  })
+  @Transform(transformarCostoEstimado)
+  @IsCostoEstimadoValido()
   costoEstimado?: string | null;
 
   /**
@@ -358,4 +465,22 @@ export class CreateBookInventoryDto {
     message: 'No se pueden generar más de 100 copias en un mismo lote.',
   })
   cantidadCopias!: number;
+
+  /**
+   * Ubicaciones físicas individuales por ejemplar. Cuando se envía, debe tener exactamente tantos elementos como `cantidadCopias`.
+   */
+  @IsOptional()
+  @IsArray({
+    message: 'ubicacionesEjemplares debe ser un arreglo de ubicaciones.',
+  })
+  @ArrayMinSize(1, {
+    message: 'ubicacionesEjemplares debe contener al menos una ubicación.',
+  })
+  @ArrayMaxSize(100, {
+    message: 'ubicacionesEjemplares no puede exceder 100 elementos.',
+  })
+  @ValidateNested({ each: true })
+  @Type(() => CopyLocationItemDto)
+  @CoincideConCantidadCopias()
+  ubicacionesEjemplares?: CopyLocationItemDto[];
 }

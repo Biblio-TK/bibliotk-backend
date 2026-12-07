@@ -38,6 +38,7 @@ import {
   BookCopiesAdminResponseDto,
   BookCopyDto,
   BookDto,
+  BookLocationsResponseDto,
   CreatedBookBatchResponseDto,
   IsbnLookupResponseDto,
   PaginatedInventoryResponseDto,
@@ -158,6 +159,32 @@ export class BooksController {
     @Query() query: InventoryQueryDto,
   ): Promise<PaginatedInventoryResponseDto> {
     return this.booksService.getInventory(query);
+  }
+
+  /**
+   * Obtiene las ubicaciones físicas distintas (pasillos, estantes y niveles) registradas en inventario.
+   */
+  @Get('ubicaciones')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'getBookLocations',
+    summary: 'Consultar ubicaciones físicas registradas',
+    description:
+      'Retorna en una sola consulta SQL los pasillos, estantes agrupados por pasillo, niveles y combinaciones exactas existentes para autocompletado y filtrado.',
+  })
+  @ApiOkResponse({
+    description:
+      'Catálogo deduplicado y ordenado de ubicaciones físicas del inventario.',
+    type: BookLocationsResponseDto,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
+  @ApiForbiddenResponse({
+    description: 'Sin permisos para consultar ubicaciones de inventario.',
+  })
+  async getLocations(): Promise<BookLocationsResponseDto> {
+    return this.booksService.getLocations();
   }
 
   /**

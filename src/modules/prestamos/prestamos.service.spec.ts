@@ -106,6 +106,7 @@ describe('PrestamosService', () => {
     formato: 'FISICO',
     urlRecursoDigital: null,
     categoriaId: 1,
+    costoEstimado: '650.00',
     extraidoDeApi: true,
     registradoPorId: bibliotecarioActor.id,
     createdAt: new Date('2026-10-01T12:00:00Z'),

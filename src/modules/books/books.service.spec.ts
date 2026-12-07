@@ -22,6 +22,7 @@ describe('BooksService', () => {
       | 'findCopiesByBookId'
       | 'createBookAndCopiesTransaction'
       | 'findPaginatedInventory'
+      | 'findDistinctLocations'
       | 'updateCopyStatus'
       | 'updateBookMetadataTransaction'
       | 'retireBookCopiesTransaction'
@@ -48,6 +49,7 @@ describe('BooksService', () => {
     urlRecursoDigital: null,
     categoriaId: 1,
     categoria: 'Tecnología',
+    costoEstimado: '450.00',
     extraidoDeApi: true,
     registradoPorId: null,
     createdAt: new Date('2026-11-03T12:00:00.000Z'),
@@ -80,6 +82,7 @@ describe('BooksService', () => {
       findCopiesByBookId: jest.fn(),
       createBookAndCopiesTransaction: jest.fn(),
       findPaginatedInventory: jest.fn(),
+      findDistinctLocations: jest.fn(),
       updateCopyStatus: jest.fn(),
       updateBookMetadataTransaction: jest.fn(),
       retireBookCopiesTransaction: jest.fn(),
@@ -125,6 +128,7 @@ describe('BooksService', () => {
           numeroPaginas: mockBookRecord.numeroPaginas,
           descripcion: mockBookRecord.descripcion,
           portadaUrl: mockBookRecord.portadaUrl,
+          costoEstimado: mockBookRecord.costoEstimado,
         },
       });
     });
@@ -277,6 +281,64 @@ describe('BooksService', () => {
         expect(code).toMatch(expectedCodePattern);
       }
     });
+
+    it('debe mapear ubicacionesEjemplares individuales y costoEstimado a nivel libro', async () => {
+      const dto: CreateBookInventoryDto = {
+        isbn: '9780132350884',
+        titulo: 'Clean Code',
+        autor: 'Robert C. Martin',
+        signaturaTopografica: 'QA76.73.C153 M37',
+        adquisicion: 'COMPRA',
+        costoEstimado: '580.00',
+        cantidadCopias: 3,
+        ubicacionesEjemplares: [
+          {
+            pasillo: 'Pasillo A-1',
+            estante: 'Estante 1',
+            nivelRepisa: 'Nivel 1',
+          },
+          { pasillo: 'Pasillo A-1', estante: 'Estante 2', nivelRepisa: null },
+          {
+            pasillo: 'Pasillo B-3',
+            estante: 'Estante 5',
+            nivelRepisa: 'Nivel 3',
+            signaturaTopografica: 'QA76.73.C153 M37 C.3',
+          },
+        ],
+      };
+
+      booksRepository.createBookAndCopiesTransaction.mockResolvedValue({
+        book: { ...mockBookRecord, costoEstimado: '580.00' },
+        copies: [mockCopyRecord, mockCopyRecord, mockCopyRecord],
+        reusedExistingBook: false,
+      });
+
+      await service.createInventoryBatch(dto);
+
+      const txCallArg =
+        booksRepository.createBookAndCopiesTransaction.mock.calls[0]?.[0];
+      expect(txCallArg?.book.costoEstimado).toBe('580.00');
+      expect(txCallArg?.copiesBatch.ubicaciones).toEqual([
+        {
+          pasillo: 'Pasillo A-1',
+          estante: 'Estante 1',
+          nivelRepisa: 'Nivel 1',
+          signaturaTopografica: 'QA76.73.C153 M37',
+        },
+        {
+          pasillo: 'Pasillo A-1',
+          estante: 'Estante 2',
+          nivelRepisa: null,
+          signaturaTopografica: 'QA76.73.C153 M37',
+        },
+        {
+          pasillo: 'Pasillo B-3',
+          estante: 'Estante 5',
+          nivelRepisa: 'Nivel 3',
+          signaturaTopografica: 'QA76.73.C153 M37 C.3',
+        },
+      ]);
+    });
   });
 
   describe('updateCopyStatus', () => {
@@ -407,6 +469,31 @@ describe('BooksService', () => {
 
       expect(result.ejemplaresDadosDeBaja).toBe(3);
       expect(result.book.id).toBe(mockBookRecord.id);
+    });
+  });
+
+  describe('getLocations', () => {
+    it('debe delegar findDistinctLocations en BooksRepository', async () => {
+      const mockLocations = {
+        pasillos: ['Pasillo A-1'],
+        estantes: ['Estante 1', 'Estante 2'],
+        estantesPorPasillo: { 'Pasillo A-1': ['Estante 1', 'Estante 2'] },
+        niveles: ['Nivel A'],
+        ubicaciones: [
+          {
+            pasillo: 'Pasillo A-1',
+            estante: 'Estante 1',
+            nivelRepisa: 'Nivel A',
+            totalEjemplares: 2,
+          },
+        ],
+      };
+      booksRepository.findDistinctLocations.mockResolvedValue(mockLocations);
+
+      const result = await service.getLocations();
+
+      expect(result).toEqual(mockLocations);
+      expect(booksRepository.findDistinctLocations).toHaveBeenCalledTimes(1);
     });
   });
 });

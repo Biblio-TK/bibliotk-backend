@@ -17,6 +17,7 @@ import { UsersRepository } from '../../users/users.repository';
 import { BooksController } from './books.controller';
 import { BooksService } from './books.service';
 import type {
+  BookLocationsResponseDto,
   CreatedBookBatchResponseDto,
   PaginatedInventoryResponseDto,
 } from './dto/books-response.dto';
@@ -32,6 +33,7 @@ describe('BooksController', () => {
       | 'lookupByIsbn'
       | 'createInventoryBatch'
       | 'getInventory'
+      | 'getLocations'
       | 'updateCopyStatus'
       | 'getBookCopies'
       | 'updateBook'
@@ -44,6 +46,7 @@ describe('BooksController', () => {
       lookupByIsbn: jest.fn(),
       createInventoryBatch: jest.fn(),
       getInventory: jest.fn(),
+      getLocations: jest.fn(),
       updateCopyStatus: jest.fn(),
       getBookCopies: jest.fn(),
       updateBook: jest.fn(),
@@ -127,6 +130,7 @@ describe('BooksController', () => {
         | 'lookupByIsbn'
         | 'createInventoryBatch'
         | 'getInventory'
+        | 'getLocations'
         | 'updateCopyStatus'
         | 'getBookCopies'
         | 'updateBook'
@@ -231,6 +235,20 @@ describe('BooksController', () => {
             totalPages: 0,
           },
         } satisfies PaginatedInventoryResponseDto),
+        getLocations: jest.fn().mockResolvedValue({
+          pasillos: ['Pasillo A-2'],
+          estantes: ['Estante 4'],
+          estantesPorPasillo: { 'Pasillo A-2': ['Estante 4'] },
+          niveles: ['Nivel B'],
+          ubicaciones: [
+            {
+              pasillo: 'Pasillo A-2',
+              estante: 'Estante 4',
+              nivelRepisa: 'Nivel B',
+              totalEjemplares: 3,
+            },
+          ],
+        } satisfies BookLocationsResponseDto),
         updateCopyStatus: jest.fn().mockResolvedValue({
           id: copyId,
           libroId: '550e8400-e29b-41d4-a716-446655440000',
@@ -386,6 +404,7 @@ describe('BooksController', () => {
         .send(validInventoryPayload)
         .expect(401);
       await request(server).get('/libros/inventario').expect(401);
+      await request(server).get('/libros/ubicaciones').expect(401);
       await request(server)
         .patch(`/libros/ejemplares/${copyId}/estado`)
         .send({ estado: 'BAJA' })
@@ -402,6 +421,10 @@ describe('BooksController', () => {
         .expect(401);
       await request(server)
         .get('/libros/inventario')
+        .set('Authorization', 'Bearer token.invalido.jwt')
+        .expect(401);
+      await request(server)
+        .get('/libros/ubicaciones')
         .set('Authorization', 'Bearer token.invalido.jwt')
         .expect(401);
       await request(server)
@@ -426,6 +449,10 @@ describe('BooksController', () => {
         .expect(403);
       await request(server)
         .get('/libros/inventario')
+        .set('Authorization', `Bearer ${tokenLector}`)
+        .expect(403);
+      await request(server)
+        .get('/libros/ubicaciones')
         .set('Authorization', `Bearer ${tokenLector}`)
         .expect(403);
       await request(server)
@@ -469,6 +496,10 @@ describe('BooksController', () => {
           .set('Authorization', `Bearer ${token}`)
           .expect(200);
         await request(server)
+          .get('/libros/ubicaciones')
+          .set('Authorization', `Bearer ${token}`)
+          .expect(200);
+        await request(server)
           .patch(`/libros/ejemplares/${copyId}/estado`)
           .set('Authorization', `Bearer ${token}`)
           .set('x-forwarded-for', '192.168.10.51')
@@ -499,6 +530,82 @@ describe('BooksController', () => {
           .set('Authorization', `Bearer ${token}`)
           .expect(200);
       }
+    });
+
+    it('debe rechazar con 400 costoEstimado fuera de rango [0, 50000], más de 2 decimales o desajuste de ubicacionesEjemplares', async () => {
+      const server = app.getHttpServer();
+      const tokenBiblio = crearToken('22222222-2222-4222-8222-222222222222');
+
+      for (const costoInvalido of [-1, 50000.01, '123.456', 999999999]) {
+        await request(server)
+          .post('/libros/inventario')
+          .set('Authorization', `Bearer ${tokenBiblio}`)
+          .send({
+            ...validInventoryPayload,
+            costoEstimado: costoInvalido,
+          })
+          .expect(400);
+      }
+
+      await request(server)
+        .post('/libros/inventario')
+        .set('Authorization', `Bearer ${tokenBiblio}`)
+        .send({
+          isbn: '9780132350884',
+          titulo: 'Clean Code',
+          autor: 'Robert C. Martin',
+          signaturaTopografica: 'QA76.73.C153 M37',
+          adquisicion: 'COMPRA',
+          cantidadCopias: 3,
+          ubicacionesEjemplares: [
+            { pasillo: 'Pasillo A', estante: 'Estante 1' },
+            { pasillo: 'Pasillo A', estante: 'Estante 2' },
+          ],
+        })
+        .expect(400);
+    });
+
+    it('debe aceptar 201 cuando costoEstimado es 50000 y ubicacionesEjemplares coincide con cantidadCopias=3', async () => {
+      const server = app.getHttpServer();
+      const tokenBiblio = crearToken('22222222-2222-4222-8222-222222222222');
+
+      await request(server)
+        .post('/libros/inventario')
+        .set('Authorization', `Bearer ${tokenBiblio}`)
+        .send({
+          isbn: '9780132350884',
+          titulo: 'Clean Code',
+          autor: 'Robert C. Martin',
+          signaturaTopografica: 'QA76.73.C153 M37',
+          adquisicion: 'COMPRA',
+          costoEstimado: 50000,
+          cantidadCopias: 3,
+          ubicacionesEjemplares: [
+            { pasillo: 'Pasillo A', estante: 'Estante 1', nivelRepisa: 'N1' },
+            { pasillo: 'Pasillo B', estante: 'Estante 2', nivelRepisa: 'N2' },
+            { pasillo: 'Pasillo C', estante: 'Estante 3' },
+          ],
+        })
+        .expect(201);
+
+      const dtoRecibido =
+        httpBooksService.createInventoryBatch.mock.calls.at(-1)?.[0];
+      expect(dtoRecibido?.costoEstimado).toBe('50000.00');
+      expect(dtoRecibido?.cantidadCopias).toBe(3);
+      expect(dtoRecibido?.ubicacionesEjemplares).toHaveLength(3);
+      expect(dtoRecibido?.ubicacionesEjemplares?.[0]).toEqual(
+        expect.objectContaining({
+          pasillo: 'Pasillo A',
+          estante: 'Estante 1',
+          nivelRepisa: 'N1',
+        }),
+      );
+      expect(dtoRecibido?.ubicacionesEjemplares?.[2]).toEqual(
+        expect.objectContaining({
+          pasillo: 'Pasillo C',
+          estante: 'Estante 3',
+        }),
+      );
     });
   });
 });

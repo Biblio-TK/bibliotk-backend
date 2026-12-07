@@ -18,6 +18,7 @@ export interface NormalizedBookMetadata {
   numeroPaginas: number | null;
   descripcion: string | null;
   portadaUrl: string | null;
+  costoEstimado?: string | null;
 }
 
 export interface ExternalProviderLookupResult {

@@ -97,6 +97,7 @@ export const libros = pgTable(
     categoriaId: integer('categoria_id').references(() => categorias.id, {
       onDelete: 'set null',
     }),
+    costoEstimado: numeric('costo_estimado', { precision: 10, scale: 2 }),
     extraidoDeApi: boolean('extraido_de_api').notNull().default(false),
     registradoPorId: uuid('registrado_por_id').references(() => usuarios.id, {
       onDelete: 'set null',

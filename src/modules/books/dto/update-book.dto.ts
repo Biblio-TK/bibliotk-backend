@@ -15,6 +15,10 @@ import {
   formatoMaterialEnum,
   type FormatoMaterial,
 } from '../../../database/schema/books.schema';
+import {
+  IsCostoEstimadoValido,
+  transformarCostoEstimado,
+} from './costo-estimado.validator';
 
 export class BookIdParamDto {
   /**
@@ -232,4 +236,13 @@ export class UpdateBookDto {
   @IsString()
   @MaxLength(80)
   categoria?: string | null;
+
+  /**
+   * Costo estimado de reposición del libro (`libros.costo_estimado`), acotado entre $0.00 y $50,000.00 MXN.
+   * @example '450.00'
+   */
+  @IsOptional()
+  @Transform(transformarCostoEstimado)
+  @IsCostoEstimadoValido()
+  costoEstimado?: string | null;
 }

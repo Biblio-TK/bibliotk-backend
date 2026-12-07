@@ -1,3 +1,4 @@
+import { ApiProperty } from '@nestjs/swagger';
 import {
   estadoEjemplarEnum,
   formatoMaterialEnum,
@@ -13,9 +14,11 @@ import type {
   NormalizedBookMetadata,
 } from '../interfaces/external-isbn.interface';
 import type {
+  BookLocationsResult,
   BookSummaryRecord,
   CreatedBookBatchResult,
   InventoryBookItem,
+  PhysicalLocationItem,
 } from '../repositories/books.repository';
 
 export class BookMetadataDto implements NormalizedBookMetadata {
@@ -84,6 +87,12 @@ export class BookMetadataDto implements NormalizedBookMetadata {
    * @example 'https://covers.openlibrary.org/b/isbn/9780132350884-L.jpg'
    */
   portadaUrl!: string | null;
+
+  /**
+   * Costo estimado de reposición registrado en catálogo local (`libros.costo_estimado`).
+   * @example '450.00'
+   */
+  costoEstimado?: string | null;
 }
 
 export class IsbnLookupResponseDto implements IsbnLookupResult {
@@ -213,6 +222,12 @@ export class BookDto implements BookSummaryRecord {
    * @example 'Tecnología'
    */
   categoria!: string | null;
+
+  /**
+   * Costo estimado de reposición por libro (`libros.costo_estimado`).
+   * @example '450.00'
+   */
+  costoEstimado!: string | null;
 
   /**
    * Indica si los metadatos provinieron de la API externa (`libros.extraido_de_api`).
@@ -438,4 +453,68 @@ export class RetireBookResponseDto {
    * @example 3
    */
   ejemplaresDadosDeBaja!: number;
+}
+
+export class PhysicalLocationItemDto implements PhysicalLocationItem {
+  /**
+   * Nombre del pasillo físico normalizado (`ejemplares.pasillo`).
+   * @example 'Pasillo A-1'
+   */
+  pasillo!: string;
+
+  /**
+   * Identificador del estante dentro del pasillo (`ejemplares.estante`).
+   * @example 'Estante 2'
+   */
+  estante!: string;
+
+  /**
+   * Nivel o fila de la repisa cuando existe (`ejemplares.nivel_repisa`).
+   * @example 'Nivel B'
+   */
+  nivelRepisa!: string | null;
+
+  /**
+   * Cantidad de ejemplares ubicados en esa combinación exacta.
+   * @example 4
+   */
+  totalEjemplares!: number;
+}
+
+export class BookLocationsResponseDto implements BookLocationsResult {
+  /**
+   * Lista ordenada y sin duplicados de pasillos registrados.
+   * @example ['Pasillo A-1', 'Pasillo B-3']
+   */
+  pasillos!: string[];
+
+  /**
+   * Lista global ordenada y sin duplicados de estantes registrados.
+   * @example ['Estante 1', 'Estante 2']
+   */
+  estantes!: string[];
+
+  /**
+   * Mapa de estantes únicos agrupados por pasillo.
+   */
+  @ApiProperty({
+    type: 'object',
+    additionalProperties: {
+      type: 'array',
+      items: { type: 'string' },
+    },
+    example: { 'Pasillo A-1': ['Estante 1', 'Estante 2'] },
+  })
+  estantesPorPasillo!: Record<string, string[]>;
+
+  /**
+   * Lista ordenada y sin duplicados de niveles/repisas no vacíos.
+   * @example ['Nivel A', 'Nivel B']
+   */
+  niveles!: string[];
+
+  /**
+   * Combinaciones distintas de pasillo, estante y nivel ordenadas alfabéticamente.
+   */
+  ubicaciones!: PhysicalLocationItemDto[];
 }
