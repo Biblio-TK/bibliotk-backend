@@ -289,6 +289,20 @@ describe('PrestamosService', () => {
         ),
       ).rejects.toThrow(ConflictException);
     });
+
+    it('debe rechazar con ForbiddenException cuando un LECTOR intenta registrar un préstamo directo', async () => {
+      await expect(
+        service.registrarPrestamo(
+          {
+            identificadorUsuario: lectorActor.id,
+            identificadorEjemplar: 'BTK-2026-CC0001',
+          },
+          lectorActor,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(repository.crearPrestamoEnTransaccion).not.toHaveBeenCalled();
+    });
   });
 
   describe('registrarDevolucionPorId (RF-09, RF-14)', () => {

@@ -9,6 +9,7 @@ import { AuthModule } from './auth/auth.module';
 import { validate } from './config/env.validation';
 import { DatabaseModule } from './database/database.module';
 import { AuditoriaModule } from './modules/auditoria/auditoria.module';
+import { AutoprestamoModule } from './modules/autoprestamo/autoprestamo.module';
 import { BooksModule } from './modules/books/books.module';
 import { CatalogoModule } from './modules/catalogo/catalogo.module';
 import { CirculacionModule } from './modules/circulacion/circulacion.module';
@@ -42,6 +43,7 @@ import { UsersModule } from './users/users.module';
     CirculacionModule,
     UsuariosModule,
     PrestamosModule,
+    AutoprestamoModule,
     AuditoriaModule,
     MultasModule,
     SyncOfflineModule,

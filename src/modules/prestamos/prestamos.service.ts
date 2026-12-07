@@ -72,9 +72,9 @@ export class PrestamosService {
 
     const { usuario, credencialQr, resueltoPorQr } = usuarioResuelto;
 
-    if (actor.rol === 'LECTOR' && usuario.id !== actor.id) {
+    if (actor.rol === 'LECTOR') {
       throw new ForbiddenException(
-        'Un lector únicamente puede registrar autopréstamos para su propia cuenta.',
+        'Los lectores no pueden registrar préstamos directos; deben crear una solicitud de autopréstamo para autorización en mostrador.',
       );
     }
 
@@ -167,7 +167,7 @@ export class PrestamosService {
       await this.prestamosRepository.crearPrestamoEnTransaccion({
         usuarioId: usuario.id,
         ejemplarId: ejemplar.id,
-        bibliotecarioSalidaId: actor.rol === 'LECTOR' ? null : actor.id,
+        bibliotecarioSalidaId: actor.id,
         actorId: actor.id,
         actorRol: actor.rol,
         fechaPrestamo,
@@ -748,6 +748,16 @@ export class PrestamosService {
         idTransaccionLocal,
       );
     return existing?.id ?? null;
+  }
+
+  /**
+   * Expone el mapeador tipado de préstamos detallados para reutilización en módulos de circulación.
+   */
+  construirPrestamoDetalladoDto(
+    row: PrestamoDetalladoRow,
+    maxRenovaciones: number,
+  ): PrestamoDetalladoDto {
+    return this.mapToPrestamoDetalladoDto(row, maxRenovaciones);
   }
 
   private resolverFechaEvento(

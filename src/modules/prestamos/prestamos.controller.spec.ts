@@ -1,6 +1,20 @@
+import { type INestApplication, ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { JwtModule, JwtService } from '@nestjs/jwt';
+import { PassportModule } from '@nestjs/passport';
 import { Test, type TestingModule } from '@nestjs/testing';
+import request from 'supertest';
+import type { App } from 'supertest/types';
 import { ROLES_KEY } from '../../auth/decorators/roles.decorator';
-import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
+import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
+import { RolesGuard } from '../../auth/guards/roles.guard';
+import type {
+  AuthenticatedUser,
+  JwtPayload,
+} from '../../auth/interfaces/jwt-payload.interface';
+import { JwtStrategy } from '../../auth/strategies/jwt.strategy';
+import type { RolUsuario } from '../../database/schema/usuarios.schema';
+import { UsersRepository } from '../../users/users.repository';
 import type {
   KpisCirculacionDto,
   PaginatedPrestamosResponseDto,
@@ -261,5 +275,146 @@ describe('PrestamosController', () => {
     expect(rolesPermitidos).toEqual(
       expect.arrayContaining(['ADMIN', 'BIBLIOTECARIO', 'LECTOR']),
     );
+  });
+
+  it('debe restringir POST /prestamos exclusivamente a ADMIN y BIBLIOTECARIO en metadatos de roles', () => {
+    const rolesPermitidos = Reflect.getMetadata(
+      ROLES_KEY,
+      Object.getOwnPropertyDescriptor(
+        PrestamosController.prototype,
+        'registrarPrestamo',
+      )?.value as object,
+    ) as string[];
+
+    expect(rolesPermitidos).toEqual(['ADMIN', 'BIBLIOTECARIO']);
+    expect(rolesPermitidos).not.toContain('LECTOR');
+  });
+
+  describe('Seguridad HTTP en POST /prestamos', () => {
+    const TEST_JWT_SECRET = 'test-secret-prestamos-jwt-123456';
+    let app: INestApplication<App>;
+    let jwtService: JwtService;
+    let httpPrestamosService: jest.Mocked<
+      Pick<PrestamosService, 'registrarPrestamo'>
+    >;
+
+    const usuariosPorId: Record<
+      string,
+      {
+        id: string;
+        email: string;
+        matriculaOIdentificador: string;
+        rol: RolUsuario;
+        estado: 'ACTIVO';
+      }
+    > = {
+      '11111111-1111-4111-8111-111111111111': {
+        id: '11111111-1111-4111-8111-111111111111',
+        email: 'bibliotecario@bibliotk.utt.edu.mx',
+        matriculaOIdentificador: 'BIB-0001',
+        rol: 'BIBLIOTECARIO',
+        estado: 'ACTIVO',
+      },
+      '22222222-2222-4222-8222-222222222222': {
+        id: '22222222-2222-4222-8222-222222222222',
+        email: 'lector@bibliotk.utt.edu.mx',
+        matriculaOIdentificador: '20260001',
+        rol: 'LECTOR',
+        estado: 'ACTIVO',
+      },
+    };
+
+    const crearToken = (userId: string): string => {
+      const user = usuariosPorId[userId];
+      const payload: JwtPayload = {
+        sub: user.id,
+        email: user.email,
+        matricula: user.matriculaOIdentificador,
+        rol: user.rol,
+      };
+      return jwtService.sign(payload);
+    };
+
+    beforeAll(async () => {
+      httpPrestamosService = {
+        registrarPrestamo: jest.fn().mockResolvedValue(mockPrestamoDto),
+      };
+
+      const moduleFixture: TestingModule = await Test.createTestingModule({
+        imports: [
+          PassportModule.register({ defaultStrategy: 'jwt' }),
+          JwtModule.register({ secret: TEST_JWT_SECRET }),
+        ],
+        controllers: [PrestamosController],
+        providers: [
+          JwtStrategy,
+          JwtAuthGuard,
+          RolesGuard,
+          { provide: PrestamosService, useValue: httpPrestamosService },
+          {
+            provide: ConfigService,
+            useValue: {
+              get: jest.fn((key: string) =>
+                key === 'JWT_SECRET' ? TEST_JWT_SECRET : undefined,
+              ),
+            },
+          },
+          {
+            provide: UsersRepository,
+            useValue: {
+              findById: jest.fn((id: string) =>
+                Promise.resolve(usuariosPorId[id] ?? null),
+              ),
+            },
+          },
+        ],
+      }).compile();
+
+      app = moduleFixture.createNestApplication<App>();
+      app.useGlobalPipes(
+        new ValidationPipe({
+          whitelist: true,
+          forbidNonWhitelisted: true,
+          transform: true,
+        }),
+      );
+      await app.init();
+
+      jwtService = moduleFixture.get<JwtService>(JwtService);
+    });
+
+    afterAll(async () => {
+      await app.close();
+    });
+
+    it('debe responder 403 Forbidden cuando un LECTOR intenta invocar directamente POST /prestamos', async () => {
+      const tokenLector = crearToken('22222222-2222-4222-8222-222222222222');
+
+      await request(app.getHttpServer())
+        .post('/prestamos')
+        .set('Authorization', `Bearer ${tokenLector}`)
+        .send({
+          identificadorUsuario: '20260001',
+          identificadorEjemplar: 'BTK-2026-CC0001',
+        })
+        .expect(403);
+
+      expect(httpPrestamosService.registrarPrestamo).not.toHaveBeenCalled();
+    });
+
+    it('debe responder 201 Created cuando un BIBLIOTECARIO registra un préstamo por POST /prestamos', async () => {
+      const tokenBiblio = crearToken('11111111-1111-4111-8111-111111111111');
+
+      await request(app.getHttpServer())
+        .post('/prestamos')
+        .set('Authorization', `Bearer ${tokenBiblio}`)
+        .send({
+          identificadorUsuario: '20260001',
+          identificadorEjemplar: 'BTK-2026-CC0001',
+        })
+        .expect(201);
+
+      expect(httpPrestamosService.registrarPrestamo).toHaveBeenCalledTimes(1);
+    });
   });
 });

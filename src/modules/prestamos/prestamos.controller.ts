@@ -62,13 +62,13 @@ export class PrestamosController {
    * Registra una nueva salida de material (préstamo) vinculando al lector con el ejemplar físico (RF-08).
    */
   @Post()
-  @Roles(...ROLES_TODOS_AUTENTICADOS)
+  @Roles(...ROLES_PERSONAL_BIBLIOTECA)
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
     operationId: 'registrarPrestamo',
     summary: 'Registrar salida de material (préstamo)',
     description:
-      'Registra un préstamo activo vinculando el token QR, matrícula o UUID del lector con el código de inventario, ISBN o UUID del ejemplar físico.',
+      'Registra un préstamo activo exclusivo para personal de biblioteca (ADMIN o BIBLIOTECARIO) vinculando el token QR, matrícula o UUID del lector con el código de inventario, ISBN o UUID del ejemplar físico. Los lectores deben generar una solicitud en POST /autoprestamo/solicitudes.',
   })
   @ApiCreatedResponse({
     description: 'Préstamo registrado exitosamente.',
@@ -82,7 +82,7 @@ export class PrestamosController {
   })
   @ApiForbiddenResponse({
     description:
-      'Cuenta no activa, credencial QR inválida/expirada, o lector con multas/vencidos pendientes.',
+      'Sin permisos (exclusivo de personal de biblioteca), cuenta no activa, credencial QR inválida/expirada, o lector con multas/vencidos pendientes.',
   })
   @ApiNotFoundResponse({
     description: 'Lector o ejemplar no encontrado.',
