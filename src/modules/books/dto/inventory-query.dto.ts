@@ -40,7 +40,7 @@ export class InventoryQueryDto {
   limit?: number = 10;
 
   /**
-   * Término de búsqueda libre por título, subtítulo, autor, editorial o código ISBN.
+   * Término de búsqueda libre por título, subtítulo, autor, editorial, categoría, código ISBN o código de barras de ejemplar (ej. BTK-2026-0001).
    * @example 'Clean Code'
    */
   @IsOptional()

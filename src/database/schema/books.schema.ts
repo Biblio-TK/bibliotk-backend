@@ -16,8 +16,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { usuarios } from './usuarios.schema';
 
-export const DEFAULT_BOOK_COVER_PLACEHOLDER =
-  '/assets/images/book-placeholder.webp';
+export const DEFAULT_BOOK_COVER_PLACEHOLDER = '/images/book-placeholder.svg';
 
 export const tipoAdquisicionEnum = pgEnum('tipo_adquisicion', [
   'COMPRA',

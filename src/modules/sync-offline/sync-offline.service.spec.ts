@@ -74,7 +74,7 @@ describe('SyncOfflineService', () => {
       titulo: 'Clean Code',
       autor: 'Robert C. Martin',
       isbn: '9780132350884',
-      portadaUrl: '/assets/images/book-placeholder.webp',
+      portadaUrl: '/images/book-placeholder.svg',
     },
   });
 

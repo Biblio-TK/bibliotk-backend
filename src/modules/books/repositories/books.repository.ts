@@ -136,6 +136,81 @@ export interface RetireBookResult {
   ejemplaresDadosDeBaja: number;
 }
 
+import {
+  escaparPatronLike,
+  normalizarIsbnBusqueda,
+  sqlIsbnNormalizado,
+  sqlTextoNormalizado,
+  tokenizarBusqueda,
+} from '../../../database/utils/sql-search.util';
+
+/**
+ * Construye el predicado SQL de búsqueda de inventario.
+ * Tolera acentos, múltiples tokens (`AND`), ISBN sin guiones y código de barras de ejemplar.
+ */
+export function construirCondicionBusquedaInventario(
+  terminoBusqueda: string,
+): SQL | undefined {
+  const tokens = tokenizarBusqueda(terminoBusqueda);
+  if (tokens.length === 0) {
+    return undefined;
+  }
+
+  const condicionesPorToken: SQL[] = tokens.map((token) => {
+    const patron = `%${escaparPatronLike(token)}%`;
+    return sql`(
+      ${sqlTextoNormalizado(libros.titulo)} LIKE ${patron} ESCAPE '\\'
+      OR ${sqlTextoNormalizado(libros.subtitulo)} LIKE ${patron} ESCAPE '\\'
+      OR ${sqlTextoNormalizado(libros.editorial)} LIKE ${patron} ESCAPE '\\'
+      OR ${sqlIsbnNormalizado(libros.isbn)} LIKE ${patron} ESCAPE '\\'
+      OR EXISTS (
+        SELECT 1
+        FROM ${librosAutores}
+        INNER JOIN ${autores} ON ${librosAutores.autorId} = ${autores.id}
+        WHERE ${librosAutores.libroId} = ${libros.id}
+          AND ${sqlTextoNormalizado(autores.nombreCompleto)} LIKE ${patron} ESCAPE '\\'
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM ${categorias}
+        WHERE ${categorias.id} = ${libros.categoriaId}
+          AND ${sqlTextoNormalizado(categorias.nombre)} LIKE ${patron} ESCAPE '\\'
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM ${ejemplares}
+        WHERE ${ejemplares.libroId} = ${libros.id}
+          AND (
+            ${sqlTextoNormalizado(ejemplares.codigoInventario)} LIKE ${patron} ESCAPE '\\'
+            OR ${sqlIsbnNormalizado(ejemplares.codigoInventario)} LIKE ${patron} ESCAPE '\\'
+          )
+      )
+    )`;
+  });
+
+  const condicionTokens =
+    condicionesPorToken.length === 1
+      ? condicionesPorToken[0]
+      : and(...condicionesPorToken);
+
+  const codigoLimpio = normalizarIsbnBusqueda(terminoBusqueda);
+  if (codigoLimpio.length > 0) {
+    const patronCodigo = `%${escaparPatronLike(codigoLimpio)}%`;
+    return or(
+      condicionTokens,
+      sql`${sqlIsbnNormalizado(libros.isbn)} LIKE ${patronCodigo} ESCAPE '\\'`,
+      sql`EXISTS (
+        SELECT 1
+        FROM ${ejemplares}
+        WHERE ${ejemplares.libroId} = ${libros.id}
+          AND ${sqlIsbnNormalizado(ejemplares.codigoInventario)} LIKE ${patronCodigo} ESCAPE '\\'
+      )`,
+    );
+  }
+
+  return condicionTokens;
+}
+
 @Injectable()
 export class BooksRepository {
   constructor(@Inject(DRIZZLE_DB) private readonly db: DrizzleDatabase) {}
@@ -431,24 +506,8 @@ export class BooksRepository {
     const conditions: SQL[] = [];
 
     if (query.search && query.search.trim().length > 0) {
-      const pattern = `%${query.search.trim()}%`;
-      const searchCondition = or(
-        ilike(libros.titulo, pattern),
-        ilike(libros.subtitulo, pattern),
-        ilike(libros.editorial, pattern),
-        ilike(libros.isbn, pattern),
-        exists(
-          this.db
-            .select({ id: autores.id })
-            .from(librosAutores)
-            .innerJoin(autores, eq(librosAutores.autorId, autores.id))
-            .where(
-              and(
-                eq(librosAutores.libroId, libros.id),
-                ilike(autores.nombreCompleto, pattern),
-              ),
-            ),
-        ),
+      const searchCondition = construirCondicionBusquedaInventario(
+        query.search,
       );
       if (searchCondition) {
         conditions.push(searchCondition);

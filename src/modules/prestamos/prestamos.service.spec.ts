@@ -758,7 +758,7 @@ describe('PrestamosService', () => {
         'Ralph Johnson',
         'John Vlissides',
       ]);
-      expect(res.portadaUrl).toBe('/assets/images/book-placeholder.webp');
+      expect(res.portadaUrl).toBe('/images/book-placeholder.svg');
       expect(res.disponibleParaPrestamo).toBe(true);
     });
 

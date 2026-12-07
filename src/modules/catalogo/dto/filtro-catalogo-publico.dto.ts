@@ -43,7 +43,7 @@ export class FiltroCatalogoPublicoDto {
   limit?: number = 12;
 
   /**
-   * Texto para buscar por título, subtítulo, ISBN o nombre del autor.
+   * Texto para buscar por título, subtítulo, editorial, categoría, ISBN o nombre del autor (insensible a tildes y con soporte multi-palabra).
    * @example 'Clean Code'
    */
   @IsOptional()

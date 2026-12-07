@@ -1,4 +1,5 @@
 import { Test, type TestingModule } from '@nestjs/testing';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { DRIZZLE_DB } from '../../../database/database.provider';
 import {
   autores,
@@ -10,7 +11,10 @@ import {
   type LibroRecord,
 } from '../../../database/schema/books.schema';
 import { logsSistema } from '../../../database/schema/multas-auditoria.schema';
-import { BooksRepository } from './books.repository';
+import {
+  BooksRepository,
+  construirCondicionBusquedaInventario,
+} from './books.repository';
 
 describe('BooksRepository (auditoría y registradoPorId)', () => {
   const actorId = '11111111-1111-4111-8111-111111111111';
@@ -28,7 +32,7 @@ describe('BooksRepository (auditoría y registradoPorId)', () => {
     idioma: 'Español',
     numeroPaginas: 464,
     descripcion: null,
-    portadaUrl: '/assets/images/book-placeholder.webp',
+    portadaUrl: '/images/book-placeholder.svg',
     formato: 'FISICO',
     urlRecursoDigital: null,
     categoriaId: 1,
@@ -335,6 +339,38 @@ describe('BooksRepository (auditoría y registradoPorId)', () => {
           userAgent: 'BiblioTK-Console/2.0',
         }),
       );
+    });
+  });
+
+  describe('construirCondicionBusquedaInventario', () => {
+    it('debe retornar undefined si la búsqueda está vacía', () => {
+      expect(construirCondicionBusquedaInventario('   ')).toBeUndefined();
+    });
+
+    it('debe incluir búsqueda por código de barras de ejemplar e ISBN sin guiones', () => {
+      const dialect = new PgDialect();
+      const condicion = construirCondicionBusquedaInventario('BTK-2026-0001');
+      expect(condicion).toBeDefined();
+
+      const query = dialect.sqlToQuery(condicion!);
+      expect(query.sql).toContain('"ejemplares"."codigo_inventario"');
+      expect(query.sql).toContain('REPLACE(');
+      expect(query.params).toContain('%btk20260001%');
+    });
+
+    it('debe soportar búsqueda multi-palabra insensible a acentos en inventario', () => {
+      const dialect = new PgDialect();
+      const condicion = construirCondicionBusquedaInventario(
+        'programación robert',
+      );
+      expect(condicion).toBeDefined();
+
+      const query = dialect.sqlToQuery(condicion!);
+      expect(query.sql).toContain('TRANSLATE(');
+      expect(query.sql).toContain('"libros"."editorial"');
+      expect(query.sql).toContain('"categorias"."nombre"');
+      expect(query.params).toContain('%programacion%');
+      expect(query.params).toContain('%robert%');
     });
   });
 });
