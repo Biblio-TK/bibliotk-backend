@@ -56,6 +56,9 @@ $ npm run test:e2e
 # Guía de ejecución y redacción de pruebas E2E
 # Ver: docs/GUIA_PRUEBAS_E2E.md
 
+# solo la suite de seguridad (SQLi, XSS, mass assignment, JWT, CORS, rate limit, /docs, métricas y logs)
+$ npm run test:e2e -- test/seguridad.e2e-spec.ts
+
 # test coverage
 $ npm run test:cov
 ```
@@ -92,6 +95,33 @@ Con Mailpit levantado desde `bibliotk-infra` (`make up-db`), los correos enviado
 - **Seguro por defecto (`APP_GUARD`):** `ThrottlerGuard`, `JwtAuthGuard` y `RolesGuard` están registrados globalmente en [`AppModule`](src/app.module.ts). Cualquier endpoint nuevo sin decoradores exige autenticación JWT por defecto; únicamente los endpoints explícitamente anotados con [`@Public()`](src/auth/decorators/public.decorator.ts) son accesibles sin token (salud, login, recuperación de contraseña, endpoints de flujo MFA protegidos por `MfaTokenGuard`, catálogo público, solicitud de registro y `/uploads/:folder/:filename`).
 - **Validación por propietario:** los endpoints accesibles por `LECTOR` y personal (`ADMIN` / `BIBLIOTECARIO`) centralizan la regla *"un lector solo accede a sus propios recursos"* en [`assertPropietarioORPersonal`](src/auth/utils/assert-propietario.util.ts) (recomendaciones por lector, multas por usuario, detalle/renovación de préstamos, credencial digital y cancelación de solicitudes de autopréstamo). Adicionalmente, el lector dispone de `GET /catalogo/recomendaciones/mias`.
 - **Archivos bajo `GET /uploads/:folder/:filename` (`usuarios`, `documentos` y `portadas`):** se mantienen públicos para compatibilidad directa con etiquetas `<img>` del frontend y el proxy directo de Nginx hacia MinIO en producción, apoyados en nombres UUID v4 aleatorios no enumerables y sanitización de cabeceras (`X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'`). Para `usuarios` y `documentos` se emite `Cache-Control: private, max-age=3600` (evitando su almacenamiento en cachés compartidas o proxies públicos), mientras que `portadas` conserva `Cache-Control: public, max-age=604800`. Si en futuras iteraciones `documentos` almacena material con acceso restringido por usuario, esta ruta deberá migrarse a URLs firmadas temporales en S3/MinIO.
+
+## Observabilidad: Logs Estructurados y Métricas
+
+El módulo [`src/common/observability/`](src/common/observability) agrega:
+
+- **`HttpLoggingMiddleware`:** una línea JSON por petición con `requestId`, `method`, `path`, `status`, `ms`, `userId` e `ip`. Es middleware (no interceptor) para registrar también los 401/403/429 que responden los guards globales. Nunca escribe cuerpo, query string ni cabeceras, así que contraseñas, JWT y tokens de recuperación no llegan a los logs; para rutas con parámetros registra el patrón (`/usuarios/qr/:token`) en vez del valor.
+- **`X-Request-Id`:** cada respuesta lo incluye. Si Nginx u otro proxy envía uno seguro (`[A-Za-z0-9._-]{8,64}`) se reutiliza; si no, se genera un UUID.
+- **`HttpExceptionFilter`:** los errores 5xx se registran con `requestId`, mensaje y stack; al cliente solo le llega `{ statusCode, message, requestId }`, sin stack ni detalles internos. Los 4xx responden igual que el filtro por defecto de Nest.
+- **`MetricsService` + `GET /health/metrics` (solo `ADMIN`):** uptime, peticiones por status y por clase (`2xx`, `4xx`, `5xx`), latencia p50/p95 de las últimas 1000 peticiones y estado/latencia de PostgreSQL. Los contadores viven en memoria y se reinician con cada despliegue. `GET /health` sigue siendo público para los healthchecks.
+
+Formato de logs (`LOG_FORMAT`): `json` o `pretty`. Si no se define, es `json` con `NODE_ENV=production` y `pretty` en los demás entornos. Las líneas HTTP y de errores siempre son JSON.
+
+```bash
+# todas las peticiones del backend en producción
+docker compose -f docker-compose.prod.yml logs -f --no-log-prefix backend | jq -c 'select(.context == "HTTP")'
+
+# solo errores 5xx con su stack
+docker compose -f docker-compose.prod.yml logs --no-log-prefix backend | jq 'select(.context == "ExceptionFilter")'
+
+# rastrear una petición por el X-Request-Id que reportó el usuario
+docker compose -f docker-compose.prod.yml logs --no-log-prefix backend | jq 'select(.requestId == "<id>")'
+
+# en desarrollo, donde los logs de Nest no son JSON, ignorar las líneas que no lo sean
+docker compose logs --no-log-prefix backend | jq -R 'fromjson? | select(.context == "HTTP")'
+```
+
+> `--no-log-prefix` quita el nombre del servicio que `docker compose logs` antepone a cada línea; sin él `jq` no puede parsearlas.
 
 ## Deployment
 

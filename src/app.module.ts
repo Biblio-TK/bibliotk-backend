@@ -6,6 +6,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { AuthModule } from './auth/auth.module';
+import { ObservabilityModule } from './common/observability/observability.module';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard';
 import { RolesGuard } from './auth/guards/roles.guard';
 import { validate } from './config/env.validation';
@@ -38,6 +39,7 @@ import { UsersModule } from './users/users.module';
     ]),
     ScheduleModule.forRoot(),
     DatabaseModule,
+    ObservabilityModule,
     StorageModule,
     MailModule,
     UsersModule,

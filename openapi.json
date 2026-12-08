@@ -50,6 +50,40 @@
         ]
       }
     },
+    "/health/metrics": {
+      "get": {
+        "description": "Devuelve uptime, peticiones por código de estado, latencia p50/p95 de las últimas 1000 peticiones y el estado de PostgreSQL. Los contadores viven en memoria y se reinician con cada despliegue.",
+        "operationId": "obtenerMetricasServidor",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Métricas actuales del proceso.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricasServidorDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token ausente o inválido."
+          },
+          "403": {
+            "description": "El usuario no es ADMIN."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Métricas del servidor (solo ADMIN)",
+        "tags": [
+          "Salud"
+        ]
+      }
+    },
     "/uploads/{folder}/{filename}": {
       "get": {
         "description": "Recupera y transmite un archivo público almacenado en el object storage (MinIO/S3) bajo /uploads/:folder/:filename.",
@@ -4266,6 +4300,126 @@
           "status",
           "database",
           "timestamp"
+        ]
+      },
+      "MetricasPeticionesDto": {
+        "type": "object",
+        "properties": {
+          "porStatus": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "Peticiones agrupadas por código de estado HTTP.",
+            "example": {
+              "200": 1200,
+              "401": 60,
+              "429": 4
+            }
+          },
+          "porClase": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "Peticiones agrupadas por clase de estado (2xx, 4xx, 5xx).",
+            "example": {
+              "2xx": 1200,
+              "4xx": 64
+            }
+          },
+          "total": {
+            "type": "number",
+            "description": "Peticiones HTTP atendidas desde el arranque del proceso.",
+            "example": 1284
+          }
+        },
+        "required": [
+          "porStatus",
+          "porClase",
+          "total"
+        ]
+      },
+      "MetricasLatenciaDto": {
+        "type": "object",
+        "properties": {
+          "p50": {
+            "type": "number",
+            "nullable": true,
+            "description": "Percentil 50 de latencia en milisegundos (null si aún no hay muestras).",
+            "example": 12.4
+          },
+          "p95": {
+            "type": "number",
+            "nullable": true,
+            "description": "Percentil 95 de latencia en milisegundos (null si aún no hay muestras).",
+            "example": 85.1
+          },
+          "muestras": {
+            "type": "number",
+            "description": "Cantidad de peticiones recientes usadas para calcular los percentiles (máximo 1000).",
+            "example": 1000
+          }
+        },
+        "required": [
+          "p50",
+          "p95",
+          "muestras"
+        ]
+      },
+      "MetricasBaseDeDatosDto": {
+        "type": "object",
+        "properties": {
+          "estado": {
+            "description": "Estado de la conexión con PostgreSQL.",
+            "example": "up",
+            "enum": [
+              "up",
+              "down"
+            ],
+            "type": "string"
+          },
+          "latenciaMs": {
+            "type": "number",
+            "nullable": true,
+            "description": "Tiempo de respuesta de `SELECT 1` en milisegundos (null si está caída).",
+            "example": 1.8
+          }
+        },
+        "required": [
+          "estado",
+          "latenciaMs"
+        ]
+      },
+      "MetricasServidorDto": {
+        "type": "object",
+        "properties": {
+          "timestamp": {
+            "type": "string",
+            "description": "Fecha y hora de la consulta en formato ISO 8601.",
+            "example": "2026-12-08T16:00:00.000Z"
+          },
+          "uptimeSegundos": {
+            "type": "number",
+            "description": "Segundos transcurridos desde que arrancó el proceso.",
+            "example": 86400
+          },
+          "peticiones": {
+            "$ref": "#/components/schemas/MetricasPeticionesDto"
+          },
+          "latenciaMs": {
+            "$ref": "#/components/schemas/MetricasLatenciaDto"
+          },
+          "baseDeDatos": {
+            "$ref": "#/components/schemas/MetricasBaseDeDatosDto"
+          }
+        },
+        "required": [
+          "timestamp",
+          "uptimeSegundos",
+          "peticiones",
+          "latenciaMs",
+          "baseDeDatos"
         ]
       },
       "UploadArchivoResponseDto": {
