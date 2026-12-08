@@ -61,17 +61,26 @@ describe('CatalogoController', () => {
       },
     });
 
-    const paginado = await controller.buscarLibros({
+    const result = await controller.buscarLibros({
       page: 1,
       limit: 12,
       soloDisponibles: true,
     });
-    expect(paginado.meta.totalItems).toBe(0);
-    expect(buscarLibrosMock).toHaveBeenCalledWith({
-      page: 1,
-      limit: 12,
-      soloDisponibles: true,
-    });
+    expect(result.meta.totalItems).toBe(0);
+
+    obtenerRecomendacionesPorLectorMock.mockResolvedValue([]);
+    const actor = {
+      id: '333e8400-e29b-41d4-a716-446655440033',
+      email: 'lector@utt.edu.mx',
+      matriculaOIdentificador: '20260033',
+      rol: 'LECTOR' as const,
+    };
+    await controller.obtenerMisRecomendaciones(actor, { limit: 4 });
+    expect(obtenerRecomendacionesPorLectorMock).toHaveBeenCalledWith(
+      actor.id,
+      { limit: 4 },
+      actor,
+    );
   });
 
   describe('Acceso público sin autenticación (HTTP)', () => {

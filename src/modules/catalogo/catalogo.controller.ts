@@ -8,11 +8,18 @@ import {
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiBearerAuth,
+  ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import { Public } from '../../auth/decorators/public.decorator';
+import { Roles } from '../../auth/decorators/roles.decorator';
+import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
 import { CatalogoService } from './catalogo.service';
 import {
   CategoriaCatalogoDto,
@@ -35,6 +42,8 @@ import type {
   TarjetaLibroCatalogoInterface,
 } from './interfaces/catalogo-publico.interface';
 
+const ROLES_TODOS_AUTENTICADOS = ['ADMIN', 'BIBLIOTECARIO', 'LECTOR'] as const;
+
 @ApiTags('Catalogo')
 @Controller('catalogo')
 export class CatalogoController {
@@ -44,6 +53,7 @@ export class CatalogoController {
    * Busca libros en el catálogo público con filtros y disponibilidad en tiempo real.
    */
   @Get('libros')
+  @Public()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     operationId: 'buscarLibrosCatalogo',
@@ -70,6 +80,7 @@ export class CatalogoController {
    * Obtiene el detalle completo de un libro y la ubicación exacta de sus ejemplares.
    */
   @Get('libros/:id')
+  @Public()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     operationId: 'obtenerDetalleLibroCatalogo',
@@ -97,6 +108,7 @@ export class CatalogoController {
    * Obtiene libros recomendados relacionados por autor o categoría con el libro consultado.
    */
   @Get('libros/:id/recomendaciones')
+  @Public()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     operationId: 'obtenerRecomendacionesPorLibro',
@@ -125,15 +137,48 @@ export class CatalogoController {
   }
 
   /**
+   * Obtiene recomendaciones personalizadas para el usuario autenticado.
+   */
+  @Get('recomendaciones/mias')
+  @Roles(...ROLES_TODOS_AUTENTICADOS)
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    operationId: 'obtenerMisRecomendaciones',
+    summary: 'Ver recomendaciones para el usuario autenticado',
+    description:
+      'Atajo seguro que toma el identificador del usuario desde el token JWT para sugerir libros disponibles acordes a su historial de préstamos.',
+  })
+  @ApiOkResponse({
+    description: 'Lista de recomendaciones para el usuario autenticado.',
+    type: [RecomendacionPorLectorDto],
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Token JWT ausente, inválido o expirado.',
+  })
+  async obtenerMisRecomendaciones(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query() query: LimiteRecomendacionesDto,
+  ): Promise<LibroRecomendadoInterface<MotivoRecomendacionLector>[]> {
+    return this.catalogoService.obtenerRecomendacionesPorLector(
+      actor.id,
+      query,
+      actor,
+    );
+  }
+
+  /**
    * Obtiene recomendaciones de lectura basadas en el historial de préstamos de un lector.
    */
   @Get('recomendaciones/lector/:usuarioId')
+  @Roles(...ROLES_TODOS_AUTENTICADOS)
   @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
   @ApiOperation({
     operationId: 'obtenerRecomendacionesPorLector',
     summary: 'Ver recomendaciones para un lector',
     description:
-      'Sugiere libros disponibles que el lector aún no ha pedido, basándose en los autores y categorías de sus préstamos anteriores.',
+      'Sugiere libros disponibles que el lector aún no ha pedido, basándose en los autores y categorías de sus préstamos anteriores. Un lector solo puede consultar sus propias recomendaciones.',
   })
   @ApiOkResponse({
     description: 'Lista de recomendaciones para el lector.',
@@ -142,16 +187,25 @@ export class CatalogoController {
   @ApiBadRequestResponse({
     description: 'ID de lector o límite inválido.',
   })
+  @ApiUnauthorizedResponse({
+    description: 'Token JWT ausente, inválido o expirado.',
+  })
+  @ApiForbiddenResponse({
+    description:
+      'Un lector no puede consultar recomendaciones de otro usuario.',
+  })
   @ApiNotFoundResponse({
     description: 'Lector no encontrado.',
   })
   async obtenerRecomendacionesPorLector(
     @Param() params: UsuarioIdParamDto,
     @Query() query: LimiteRecomendacionesDto,
+    @CurrentUser() actor: AuthenticatedUser,
   ): Promise<LibroRecomendadoInterface<MotivoRecomendacionLector>[]> {
     return this.catalogoService.obtenerRecomendacionesPorLector(
       params.usuarioId,
       query,
+      actor,
     );
   }
 
@@ -159,6 +213,7 @@ export class CatalogoController {
    * Lista todas las categorías del catálogo con su cantidad de libros.
    */
   @Get('categorias')
+  @Public()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     operationId: 'listarCategoriasCatalogo',

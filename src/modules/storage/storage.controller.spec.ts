@@ -1,5 +1,6 @@
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { Test, type TestingModule } from '@nestjs/testing';
@@ -81,8 +82,8 @@ describe('StorageController', () => {
       controllers: [StorageController],
       providers: [
         JwtStrategy,
-        JwtAuthGuard,
-        RolesGuard,
+        { provide: APP_GUARD, useClass: JwtAuthGuard },
+        { provide: APP_GUARD, useClass: RolesGuard },
         {
           provide: StorageService,
           useValue: storageServiceMock,
@@ -144,6 +145,7 @@ describe('StorageController', () => {
       .expect(200);
 
     expect(response.headers['content-type']).toContain('image/png');
+    expect(response.headers['cache-control']).toBe('private, max-age=3600');
     expect(response.headers['x-content-type-options']).toBe('nosniff');
     expect(response.headers['content-security-policy']).toBe(
       "default-src 'none'",

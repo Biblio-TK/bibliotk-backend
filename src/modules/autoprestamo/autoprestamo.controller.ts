@@ -8,7 +8,6 @@ import {
   Post,
   Query,
   Req,
-  UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import {
@@ -25,8 +24,6 @@ import {
 } from '@nestjs/swagger';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
-import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
 import { extraerMetadatosForenses } from '../auditoria/utils/contexto-auditoria.util';
 import { AutoprestamoService } from './autoprestamo.service';
@@ -47,7 +44,6 @@ const ROLES_PERSONAL_BIBLIOTECA = ['ADMIN', 'BIBLIOTECARIO'] as const;
 
 @ApiTags('Autoprestamo')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('autoprestamo')
 export class AutoprestamoController {
   constructor(private readonly autoprestamoService: AutoprestamoService) {}

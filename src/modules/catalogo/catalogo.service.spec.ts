@@ -1,5 +1,6 @@
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
 import { DEFAULT_BOOK_COVER_PLACEHOLDER } from '../../database/schema/books.schema';
 import { CatalogoService } from './catalogo.service';
 import {
@@ -225,11 +226,33 @@ describe('CatalogoService', () => {
     expect(porLibro[0]?.motivoRecomendacion).toBe('AUTOR_Y_CATEGORIA');
     expect(porLibro[1]?.motivoRecomendacion).toBe('MISMA_CATEGORIA');
 
+    const lectorActor: AuthenticatedUser = {
+      id: '333e8400-e29b-41d4-a716-446655440033',
+      email: 'lector@utt.edu.mx',
+      matriculaOIdentificador: '20260033',
+      rol: 'LECTOR',
+    };
+    const adminActor: AuthenticatedUser = {
+      id: '999e8400-e29b-41d4-a716-446655440099',
+      email: 'admin@utt.edu.mx',
+      matriculaOIdentificador: 'ADM-001',
+      rol: 'ADMIN',
+    };
+
+    await expect(
+      service.obtenerRecomendacionesPorLector(
+        lectorActor.id,
+        { limit: 6 },
+        { ...lectorActor, id: '111e8400-e29b-41d4-a716-446655440011' },
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
     existeUsuarioMock.mockResolvedValueOnce(false);
     await expect(
       service.obtenerRecomendacionesPorLector(
-        '333e8400-e29b-41d4-a716-446655440033',
+        lectorActor.id,
         { limit: 6 },
+        lectorActor,
       ),
     ).rejects.toThrow(NotFoundException);
 
@@ -250,12 +273,23 @@ describe('CatalogoService', () => {
     ]);
 
     const porLector = await service.obtenerRecomendacionesPorLector(
-      '333e8400-e29b-41d4-a716-446655440033',
+      lectorActor.id,
       { limit: 6 },
+      lectorActor,
     );
     expect(porLector[0]?.motivoRecomendacion).toBe('DESTACADO_CATALOGO');
     expect(porLector[0]?.disponibilidad.etiquetaDisponibilidad).toBe(
       'DISPONIBLE_AHORA',
     );
+
+    existeUsuarioMock.mockResolvedValueOnce(true);
+    obtenerRecomendacionesPorHistorialLectorMock.mockResolvedValueOnce([]);
+    await expect(
+      service.obtenerRecomendacionesPorLector(
+        lectorActor.id,
+        { limit: 6 },
+        adminActor,
+      ),
+    ).resolves.toEqual([]);
   });
 });

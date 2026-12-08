@@ -6,7 +6,6 @@ import {
   HttpStatus,
   Post,
   Req,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -22,6 +21,7 @@ import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { AuthService, type RequestMetadata } from './auth.service';
 import { CurrentUser } from './decorators/current-user.decorator';
+import { Public } from './decorators/public.decorator';
 import { LoginResponseDto } from './dto/login-response.dto';
 import { LoginDto } from './dto/login.dto';
 import { RestablecerPasswordDto } from './dto/restablecer-password.dto';
@@ -30,7 +30,6 @@ import {
   SolicitarRecuperacionPasswordDto,
 } from './dto/solicitar-recuperacion-password.dto';
 import { UserProfileDto } from './dto/user-profile.dto';
-import { JwtAuthGuard } from './guards/jwt-auth.guard';
 import type { AuthenticatedUser } from './interfaces/jwt-payload.interface';
 
 @ApiTags('Auth')
@@ -42,6 +41,7 @@ export class AuthController {
    * Autentica a un usuario mediante su correo electrónico o matrícula/identificador y contraseña.
    */
   @Post('login')
+  @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -74,6 +74,7 @@ export class AuthController {
    * Solicita un enlace de recuperación de contraseña por correo electrónico.
    */
   @Post('password/solicitar')
+  @Public()
   @Throttle({ default: { limit: 3, ttl: 15 * 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -107,6 +108,7 @@ export class AuthController {
    * Restablece la contraseña utilizando un token de un solo uso válido y vigente.
    */
   @Post('password/restablecer')
+  @Public()
   @Throttle({ default: { limit: 5, ttl: 15 * 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
@@ -141,7 +143,6 @@ export class AuthController {
    * Obtiene el perfil actualizado del usuario autenticado a partir de su token JWT.
    */
   @Get('me')
-  @UseGuards(JwtAuthGuard)
   @ApiBearerAuth()
   @ApiOperation({
     operationId: 'getProfile',

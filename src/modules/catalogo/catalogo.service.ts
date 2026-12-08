@@ -1,4 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
+import { assertPropietarioORPersonal } from '../../auth/utils/assert-propietario.util';
 import {
   DEFAULT_BOOK_COVER_PLACEHOLDER,
   type FormatoMaterial,
@@ -147,7 +149,14 @@ export class CatalogoService {
   async obtenerRecomendacionesPorLector(
     usuarioId: string,
     query: LimiteRecomendacionesDto,
+    actor: AuthenticatedUser,
   ): Promise<LibroRecomendadoInterface<MotivoRecomendacionLector>[]> {
+    assertPropietarioORPersonal(
+      actor,
+      usuarioId,
+      'Un lector únicamente puede consultar sus propias recomendaciones.',
+    );
+
     const existe = await this.catalogoRepository.existeUsuario(usuarioId);
 
     if (!existe) {

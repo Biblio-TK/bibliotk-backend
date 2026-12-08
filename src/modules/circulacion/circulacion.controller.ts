@@ -1,10 +1,4 @@
-import {
-  Controller,
-  Get,
-  HttpCode,
-  HttpStatus,
-  UseGuards,
-} from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiForbiddenResponse,
@@ -15,8 +9,6 @@ import {
 } from '@nestjs/swagger';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
-import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
 import { CirculacionService } from './circulacion.service';
 import { PrestamoResumenLectorDto } from './dto/expediente-lector-credencial-response.dto';
@@ -30,7 +22,6 @@ export class CirculacionController {
    * Devuelve los préstamos activos del lector autenticado.
    */
   @Get('mis-prestamos')
-  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('LECTOR')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()

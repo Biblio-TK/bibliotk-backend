@@ -16,6 +16,7 @@ import {
   type UsuarioRecord,
 } from '../../database/schema/usuarios.schema';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
+import { assertPropietarioORPersonal } from '../../auth/utils/assert-propietario.util';
 import type { MetadatosForensesRequest } from '../auditoria/utils/contexto-auditoria.util';
 import { CirculacionService } from '../circulacion/circulacion.service';
 import type { MiCredencialDigitalResponseDto } from '../circulacion/dto/expediente-lector-credencial-response.dto';
@@ -611,15 +612,11 @@ export class UsuariosService {
     usuarioId: string,
     actor: AuthenticatedUser,
   ): Promise<ExpedienteCredencialQrDto> {
-    if (
-      actor.rol !== 'ADMIN' &&
-      actor.rol !== 'BIBLIOTECARIO' &&
-      actor.id !== usuarioId
-    ) {
-      throw new ForbiddenException(
-        'No cuenta con permisos para consultar la credencial digital de otro usuario.',
-      );
-    }
+    assertPropietarioORPersonal(
+      actor,
+      usuarioId,
+      'No cuenta con permisos para consultar la credencial digital de otro usuario.',
+    );
 
     const { usuario, credencialQr } =
       await this.obtenerExpedienteCredencialVigente(usuarioId);

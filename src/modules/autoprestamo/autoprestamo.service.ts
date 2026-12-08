@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
+import { assertPropietarioORPersonal } from '../../auth/utils/assert-propietario.util';
 import { DEFAULT_BOOK_COVER_PLACEHOLDER } from '../../database/schema/books.schema';
 import type { MetadatosForensesRequest } from '../auditoria/utils/contexto-auditoria.util';
 import { PrestamosService } from '../prestamos/prestamos.service';
@@ -379,14 +380,11 @@ export class AutoprestamoService {
       );
     }
 
-    if (
-      actor.rol === 'LECTOR' &&
-      solicitudRow.solicitud.usuarioId !== actor.id
-    ) {
-      throw new ForbiddenException(
-        'No tienes permisos para cancelar una solicitud de otro lector.',
-      );
-    }
+    assertPropietarioORPersonal(
+      actor,
+      solicitudRow.solicitud.usuarioId,
+      'No tienes permisos para cancelar una solicitud de otro lector.',
+    );
 
     if (solicitudRow.solicitud.estado !== 'PENDIENTE') {
       throw new ConflictException(

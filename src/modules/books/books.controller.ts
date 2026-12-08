@@ -29,8 +29,6 @@ import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { MfaGuard } from '../../auth/mfa/guards/mfa.guard';
 import { RequireMfa } from '../../auth/mfa/decorators/require-mfa.decorator';
-import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
 import { extraerContextoAuditoria } from '../auditoria/utils/contexto-auditoria.util';
 import { BooksService } from './books.service';
@@ -57,7 +55,7 @@ const ROLES_GESTION_INVENTARIO = ['ADMIN', 'BIBLIOTECARIO'] as const;
 
 @ApiTags('Libros')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard, MfaGuard)
+@UseGuards(MfaGuard)
 @Roles(...ROLES_GESTION_INVENTARIO)
 @Controller('libros')
 export class BooksController {
