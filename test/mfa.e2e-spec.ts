@@ -6,9 +6,11 @@ import type { MfaActivarResponseDto } from '../src/auth/mfa/dto/mfa-activar-resp
 import type {
   MfaCodigosRespaldoResponseDto,
   MfaEstadoResponseDto,
+  MfaResetResponseDto,
   MfaSetupResponseDto,
   MfaStepUpResponseDto,
 } from '../src/auth/mfa/dto/mfa-responses.dto';
+import type { PaginatedPersonalResponseDto } from '../src/modules/usuarios/dto/personal.dto';
 import type { Env } from '../src/config/env.validation';
 import {
   buildClientIpHeader,
@@ -325,7 +327,37 @@ describe('MFA TOTP y step-up (e2e)', () => {
       .set('X-MFA-Proof', (selfStepUp.body as MfaStepUpResponseDto).mfaProof)
       .expect(403);
 
-    // Reset de otro usuario: 204 y el usuario vuelve a requerir enrolamiento.
+    // Consulta GET /usuarios/personal: debe reflejar MFA habilitado del bibliotecario.
+    const personalAntesRes = await request(server())
+      .get('/usuarios/personal')
+      .query({ search: staff.email })
+      .set('Authorization', `Bearer ${adminMfa.accessToken}`)
+      .expect(200);
+    const personalAntes = (
+      personalAntesRes.body as PaginatedPersonalResponseDto
+    ).data[0];
+    expect(personalAntes?.mfa.habilitado).toBe(true);
+    expect(personalAntes?.mfa.bloqueadoHasta).toBeNull();
+    expect(personalAntes?.mfa.fechaActivacion).toEqual(expect.any(String));
+
+    // Intento de resetear MFA de un LECTOR: rechazado con 400.
+    const lectorStepUp = await request(server())
+      .post('/auth/mfa/step-up')
+      .set('Authorization', `Bearer ${adminMfa.accessToken}`)
+      .send({
+        codigoRespaldo: adminMfa.codigosRespaldo[2],
+        accion: 'MFA_RESET_USUARIO',
+        recursoId: lector.id,
+      })
+      .expect(200);
+
+    await request(server())
+      .post(`/auth/mfa/usuarios/${lector.id}/reset`)
+      .set('Authorization', `Bearer ${adminMfa.accessToken}`)
+      .set('X-MFA-Proof', (lectorStepUp.body as MfaStepUpResponseDto).mfaProof)
+      .expect(400);
+
+    // Reset de otro colaborador: 200 OK con confirmación y el usuario vuelve a requerir enrolamiento.
     const resetStepUp = await request(server())
       .post('/auth/mfa/step-up')
       .set('Authorization', `Bearer ${adminMfa.accessToken}`)
@@ -336,11 +368,29 @@ describe('MFA TOTP y step-up (e2e)', () => {
       })
       .expect(200);
 
-    await request(server())
+    const resetRes = await request(server())
       .post(`/auth/mfa/usuarios/${staff.id}/reset`)
       .set('Authorization', `Bearer ${adminMfa.accessToken}`)
       .set('X-MFA-Proof', (resetStepUp.body as MfaStepUpResponseDto).mfaProof)
-      .expect(204);
+      .expect(200);
+    expect(resetRes.body as MfaResetResponseDto).toEqual({
+      usuarioId: staff.id,
+      reiniciado: true,
+    });
+
+    const personalDespuesRes = await request(server())
+      .get('/usuarios/personal')
+      .query({ search: staff.email })
+      .set('Authorization', `Bearer ${adminMfa.accessToken}`)
+      .expect(200);
+    const personalDespues = (
+      personalDespuesRes.body as PaginatedPersonalResponseDto
+    ).data[0];
+    expect(personalDespues?.mfa).toEqual({
+      habilitado: false,
+      bloqueadoHasta: null,
+      fechaActivacion: null,
+    });
 
     const relogin = (await login(staff)).body as LoginResponseDto;
     expect(relogin.mfaSetupRequired).toBe(true);

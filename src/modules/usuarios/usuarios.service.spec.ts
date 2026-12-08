@@ -887,4 +887,53 @@ describe('UsuariosService', () => {
       ).rejects.toThrow(BadRequestException);
     });
   });
+
+  describe('listarPersonal', () => {
+    it('debe exponer el estado MFA y ocultar bloqueadoHasta expirado', async () => {
+      const futuroBloqueo = new Date(Date.now() + 15 * 60_000);
+      const pasadoBloqueo = new Date(Date.now() - 60_000);
+      const fechaActivacion = new Date('2026-11-15T18:30:00.000Z');
+
+      const mockBiblio: UsuarioRecord = {
+        ...mockAdmin,
+        id: '880e8400-e29b-41d4-a716-446655440055',
+        matriculaOIdentificador: 'BIB-001',
+        email: 'bib@bibliotk.edu.mx',
+        rol: 'BIBLIOTECARIO',
+      };
+
+      repository.findPaginatedPersonal.mockResolvedValue({
+        items: [
+          {
+            usuario: mockBiblio,
+            mfaHabilitado: true,
+            mfaBloqueadoHasta: futuroBloqueo,
+            mfaFechaActivacion: fechaActivacion,
+          },
+          {
+            usuario: mockAdmin,
+            mfaHabilitado: false,
+            mfaBloqueadoHasta: pasadoBloqueo,
+            mfaFechaActivacion: null,
+          },
+        ],
+        totalItems: 2,
+      });
+
+      const res = await service.listarPersonal({ page: 1, limit: 10 });
+
+      expect(res.meta.totalItems).toBe(2);
+      expect(res.data).toHaveLength(2);
+      expect(res.data[0].mfa).toEqual({
+        habilitado: true,
+        bloqueadoHasta: futuroBloqueo.toISOString(),
+        fechaActivacion: fechaActivacion.toISOString(),
+      });
+      expect(res.data[1].mfa).toEqual({
+        habilitado: false,
+        bloqueadoHasta: null,
+        fechaActivacion: null,
+      });
+    });
+  });
 });

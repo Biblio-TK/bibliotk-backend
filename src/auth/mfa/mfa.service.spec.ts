@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   UnauthorizedException,
@@ -417,10 +418,25 @@ describe('MfaService', () => {
       ).rejects.toThrow(ForbiddenException);
     });
 
-    it('reinicia el MFA de otro usuario y audita como CRITICO', async () => {
-      await service.reiniciarParaUsuario(staff.id, {
+    it('rechaza reiniciar el MFA de un usuario con rol LECTOR', async () => {
+      users.findById.mockResolvedValue(lector);
+      await expect(
+        service.reiniciarParaUsuario(lector.id, {
+          id: 'admin-1',
+          rol: 'ADMIN',
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(repo.eliminarMfaDeUsuario).not.toHaveBeenCalled();
+    });
+
+    it('reinicia el MFA de un bibliotecario (incluyendo bloqueo) y audita como CRITICO', async () => {
+      const result = await service.reiniciarParaUsuario(staff.id, {
         id: 'admin-1',
         rol: 'ADMIN',
+      });
+      expect(result).toEqual({
+        usuarioId: staff.id,
+        reiniciado: true,
       });
       expect(repo.eliminarMfaDeUsuario).toHaveBeenCalledWith(staff.id);
       expect(logs.create).toHaveBeenCalledWith(

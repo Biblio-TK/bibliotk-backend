@@ -109,4 +109,90 @@ describe('UsuariosRepository (auditoría forense)', () => {
     expect(logRecord.datosNuevos?.['passwordHash']).toBeUndefined();
     expect(logRecord.datosNuevos?.['email']).toBe(mockCreatedUser.email);
   });
+
+  it('findPaginatedPersonal hace LEFT JOIN con mfa_credenciales y mapea el estado MFA', async () => {
+    const fechaActivacion = new Date('2026-11-10T10:00:00.000Z');
+    const bloqueadoHasta = new Date('2026-11-11T10:00:00.000Z');
+    const leftJoinMock = jest.fn();
+    const staff1 = {
+      id: 'u-staff-1',
+      rol: 'BIBLIOTECARIO',
+    } as UsuarioRecord;
+    const staff2 = {
+      id: 'u-staff-2',
+      rol: 'ADMIN',
+    } as UsuarioRecord;
+
+    const rowsQuery = {
+      from: jest.fn(),
+      leftJoin: leftJoinMock,
+      where: jest.fn(),
+      orderBy: jest.fn(),
+      limit: jest.fn(),
+      offset: jest.fn(),
+    };
+    rowsQuery.from.mockReturnValue(rowsQuery);
+    rowsQuery.leftJoin.mockReturnValue(rowsQuery);
+    rowsQuery.where.mockReturnValue(rowsQuery);
+    rowsQuery.orderBy.mockReturnValue(rowsQuery);
+    rowsQuery.limit.mockReturnValue(rowsQuery);
+    rowsQuery.offset.mockResolvedValue([
+      {
+        usuario: staff1,
+        mfaHabilitado: true,
+        mfaBloqueadoHasta: bloqueadoHasta,
+        mfaFechaActivacion: fechaActivacion,
+      },
+      {
+        usuario: staff2,
+        mfaHabilitado: null,
+        mfaBloqueadoHasta: null,
+        mfaFechaActivacion: null,
+      },
+    ]);
+
+    const countQuery = {
+      from: jest.fn(),
+      where: jest.fn(),
+    };
+    countQuery.from.mockReturnValue(countQuery);
+    countQuery.where.mockResolvedValue([{ count: 2 }]);
+
+    const selectMock = jest
+      .fn()
+      .mockReturnValueOnce(countQuery)
+      .mockReturnValueOnce(rowsQuery);
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        UsuariosRepository,
+        {
+          provide: DRIZZLE_DB,
+          useValue: {
+            select: selectMock,
+          },
+        },
+      ],
+    }).compile();
+
+    const repo = module.get<UsuariosRepository>(UsuariosRepository);
+    const result = await repo.findPaginatedPersonal({ page: 1, limit: 10 });
+
+    expect(leftJoinMock).toHaveBeenCalledTimes(1);
+    expect(result.totalItems).toBe(2);
+    expect(result.items).toEqual([
+      {
+        usuario: staff1,
+        mfaHabilitado: true,
+        mfaBloqueadoHasta: bloqueadoHasta,
+        mfaFechaActivacion: fechaActivacion,
+      },
+      {
+        usuario: staff2,
+        mfaHabilitado: false,
+        mfaBloqueadoHasta: null,
+        mfaFechaActivacion: null,
+      },
+    ]);
+  });
 });

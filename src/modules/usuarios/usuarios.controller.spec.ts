@@ -362,7 +362,20 @@ describe('UsuariosController', () => {
               findByEmail: jest.fn().mockResolvedValue(undefined),
               findByMatricula: jest.fn().mockResolvedValue(undefined),
               findPaginatedPersonal: jest.fn().mockResolvedValue({
-                items: [usuarioBibliotecario, usuarioAdmin],
+                items: [
+                  {
+                    usuario: usuarioBibliotecario,
+                    mfaHabilitado: true,
+                    mfaBloqueadoHasta: null,
+                    mfaFechaActivacion: new Date('2026-11-10T10:00:00.000Z'),
+                  },
+                  {
+                    usuario: usuarioAdmin,
+                    mfaHabilitado: false,
+                    mfaBloqueadoHasta: null,
+                    mfaFechaActivacion: null,
+                  },
+                ],
                 totalItems: 2,
               }),
               crearPersonalEnTransaccion: jest.fn().mockResolvedValue({
@@ -969,6 +982,40 @@ describe('UsuariosController', () => {
           fechaExpiracionCredencial: futureIso,
         })
         .expect(200);
+    });
+
+    it('GET /usuarios/personal debe incluir el estado mfa de cada colaborador (HTTP)', async () => {
+      const server = app.getHttpServer();
+      const tokenAdmin = crearToken(usuarioAdmin);
+
+      const response = await request(server)
+        .get('/usuarios/personal')
+        .set('Authorization', `Bearer ${tokenAdmin}`)
+        .expect(200);
+
+      const body = response.body as {
+        data: Array<{
+          id: string;
+          mfa: {
+            habilitado: boolean;
+            bloqueadoHasta: string | null;
+            fechaActivacion: string | null;
+          };
+        }>;
+        meta: { totalItems: number };
+      };
+
+      expect(body.meta.totalItems).toBe(2);
+      expect(body.data[0].mfa).toEqual({
+        habilitado: true,
+        bloqueadoHasta: null,
+        fechaActivacion: '2026-11-10T10:00:00.000Z',
+      });
+      expect(body.data[1].mfa).toEqual({
+        habilitado: false,
+        bloqueadoHasta: null,
+        fechaActivacion: null,
+      });
     });
   });
 });

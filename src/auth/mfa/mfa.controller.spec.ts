@@ -169,12 +169,15 @@ describe('MfaController', () => {
   });
 
   it('debe delegar resetUsuario() en MfaService.reiniciarParaUsuario', async () => {
-    mfaService.reiniciarParaUsuario.mockResolvedValue(undefined);
     const objetivoId = '11111111-1111-4111-8111-111111111111';
+    mfaService.reiniciarParaUsuario.mockResolvedValue({
+      usuarioId: objetivoId,
+      reiniciado: true,
+    });
 
     await expect(
       controller.resetUsuario(objetivoId, user, mockReq),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ usuarioId: objetivoId, reiniciado: true });
     expect(mfaService.reiniciarParaUsuario).toHaveBeenCalledWith(
       objetivoId,
       { id: user.id, rol: user.rol },

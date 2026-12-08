@@ -14,7 +14,7 @@ import {
   DRIZZLE_DB,
   type DrizzleDatabase,
 } from '../../../database/database.provider';
-import { logsSistema, multas } from '../../../database/schema';
+import { logsSistema, mfaCredenciales, multas } from '../../../database/schema';
 import {
   credencialesQr,
   usuarios,
@@ -150,6 +150,13 @@ export interface KpisUsuariosRow {
   conMora: number;
   montoMoraTotal: number;
   credencialesEmitidas: number;
+}
+
+export interface PersonalConMfaRow {
+  usuario: UsuarioRecord;
+  mfaHabilitado: boolean;
+  mfaBloqueadoHasta: Date | null;
+  mfaFechaActivacion: Date | null;
 }
 
 @Injectable()
@@ -667,7 +674,7 @@ export class UsuariosRepository {
 
   async findPaginatedPersonal(
     filtro: FiltroPersonalDto,
-  ): Promise<{ items: UsuarioRecord[]; totalItems: number }> {
+  ): Promise<{ items: PersonalConMfaRow[]; totalItems: number }> {
     const page = filtro.page ?? 1;
     const limit = filtro.limit ?? 10;
     const offset = (page - 1) * limit;
@@ -709,13 +716,26 @@ export class UsuariosRepository {
 
     const totalItems = Number(countRow?.count ?? 0);
 
-    const items = await this.db
-      .select()
+    const rows = await this.db
+      .select({
+        usuario: usuarios,
+        mfaHabilitado: mfaCredenciales.habilitado,
+        mfaBloqueadoHasta: mfaCredenciales.bloqueadoHasta,
+        mfaFechaActivacion: mfaCredenciales.fechaActivacion,
+      })
       .from(usuarios)
+      .leftJoin(mfaCredenciales, eq(mfaCredenciales.usuarioId, usuarios.id))
       .where(whereClause)
       .orderBy(desc(usuarios.createdAt))
       .limit(limit)
       .offset(offset);
+
+    const items: PersonalConMfaRow[] = rows.map((row) => ({
+      usuario: row.usuario,
+      mfaHabilitado: Boolean(row.mfaHabilitado),
+      mfaBloqueadoHasta: row.mfaBloqueadoHasta ?? null,
+      mfaFechaActivacion: row.mfaFechaActivacion ?? null,
+    }));
 
     return { items, totalItems };
   }

@@ -65,3 +65,20 @@ export class MfaEstadoResponseDto {
    */
   codigosRespaldoRestantes!: number;
 }
+
+/**
+ * Resultado del reinicio administrativo de MFA de un colaborador.
+ */
+export class MfaResetResponseDto {
+  /**
+   * Identificador UUID del colaborador cuyo MFA fue reiniciado.
+   * @example "550e8400-e29b-41d4-a716-446655440000"
+   */
+  usuarioId!: string;
+
+  /**
+   * Confirma que las credenciales TOTP, códigos de respaldo y bloqueos asociados fueron eliminados.
+   * @example true
+   */
+  reiniciado!: boolean;
+}
