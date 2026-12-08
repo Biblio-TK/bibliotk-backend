@@ -330,6 +330,179 @@
         ]
       }
     },
+    "/auth/password/pregunta": {
+      "post": {
+        "description": "Si la cuenta existe, está ACTIVA y tiene pregunta, la devuelve. Si no, responde con una pregunta señuelo estable con la misma forma, para no revelar qué cuentas existen.",
+        "operationId": "obtenerPreguntaRecuperacion",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObtenerPreguntaRecuperacionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Pregunta a responder.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreguntaRecuperacionResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Falta el identificador."
+          },
+          "429": {
+            "description": "Demasiadas consultas. Intente nuevamente en unos minutos."
+          }
+        },
+        "summary": "Obtener la pregunta de seguridad de una cuenta",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/auth/password/pregunta/verificar": {
+      "post": {
+        "description": "Si la respuesta es correcta devuelve un token de un solo uso (10 min) para `POST /auth/password/restablecer`. El personal con MFA debe enviar además `codigo` (TOTP) o `codigoRespaldo`. Cinco respuestas incorrectas bloquean el método 30 minutos.",
+        "operationId": "verificarPreguntaRecuperacion",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerificarPreguntaRecuperacionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Respuesta correcta; token de recuperación emitido.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenRecuperacionResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Respuesta incorrecta, cuenta inexistente o sin pregunta, o método bloqueado. El mensaje es el mismo en todos los casos."
+          },
+          "401": {
+            "description": "Código MFA inválido (solo personal con MFA)."
+          },
+          "403": {
+            "description": "Falta el código MFA (code MFA_REQUIRED) o la verificación MFA está bloqueada (code MFA_LOCKED)."
+          },
+          "429": {
+            "description": "Demasiados intentos. Intente nuevamente en unos minutos."
+          }
+        },
+        "summary": "Verificar la respuesta de seguridad",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/auth/pregunta-seguridad": {
+      "get": {
+        "description": "Devuelve si hay pregunta configurada, cuál es y el catálogo de preguntas permitidas. Nunca devuelve la respuesta.",
+        "operationId": "obtenerPreguntaSeguridad",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Estado de la pregunta de seguridad.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreguntaSeguridadEstadoDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token JWT ausente, inválido o expirado."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Consultar la pregunta de seguridad propia",
+        "tags": [
+          "Auth"
+        ]
+      },
+      "put": {
+        "description": "Exige la contraseña actual. Guarda la respuesta normalizada (minúsculas, sin acentos ni espacios extremos) solo como hash bcrypt y reinicia los intentos fallidos. El personal con MFA debe enviar una prueba step-up (`X-MFA-Proof`).",
+        "operationId": "configurarPreguntaSeguridad",
+        "parameters": [
+          {
+            "name": "X-MFA-Proof",
+            "in": "header",
+            "description": "Prueba MFA de un solo uso para la acción PREGUNTA_SEGURIDAD_CONFIGURAR. Obligatoria para personal con MFA.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigurarPreguntaSeguridadDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Pregunta guardada.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreguntaSeguridadEstadoDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Contraseña actual incorrecta, pregunta fuera del catálogo o respuesta con longitud inválida."
+          },
+          "401": {
+            "description": "Token JWT ausente, inválido o expirado."
+          },
+          "403": {
+            "description": "Sin privilegios, o falta/es inválida la prueba MFA (code MFA_REQUIRED)."
+          },
+          "429": {
+            "description": "Demasiados intentos. Intente nuevamente en unos minutos."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Configurar la pregunta de seguridad",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
     "/auth/me": {
       "get": {
         "operationId": "getProfile",
@@ -4884,6 +5057,155 @@
           "nuevaPassword"
         ]
       },
+      "ObtenerPreguntaRecuperacionDto": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "Correo electrónico o matrícula/identificador de la cuenta a recuperar.",
+            "example": "20260001",
+            "maxLength": 150
+          }
+        },
+        "required": [
+          "identifier"
+        ]
+      },
+      "PreguntaRecuperacionResponseDto": {
+        "type": "object",
+        "properties": {
+          "pregunta": {
+            "type": "string",
+            "description": "Pregunta que se debe responder. Para identificadores sin pregunta se\ndevuelve una pregunta señuelo indistinguible de una real.",
+            "example": "¿Cómo se llamaba tu primera mascota?"
+          }
+        },
+        "required": [
+          "pregunta"
+        ]
+      },
+      "VerificarPreguntaRecuperacionDto": {
+        "type": "object",
+        "properties": {
+          "identifier": {
+            "type": "string",
+            "description": "Correo electrónico o matrícula/identificador de la cuenta a recuperar.",
+            "example": "20260001",
+            "maxLength": 150
+          },
+          "respuesta": {
+            "type": "string",
+            "description": "Respuesta a la pregunta de seguridad.",
+            "example": "firulais",
+            "maxLength": 100
+          },
+          "codigo": {
+            "type": "string",
+            "description": "Código TOTP de 6 dígitos. Obligatorio (o `codigoRespaldo`) para personal\ncon MFA habilitado.",
+            "example": "123456",
+            "pattern": "^\\d{6}$"
+          },
+          "codigoRespaldo": {
+            "type": "string",
+            "description": "Código de respaldo MFA de un solo uso, como alternativa al TOTP.",
+            "example": "ABCDE-12345",
+            "maxLength": 20
+          }
+        },
+        "required": [
+          "identifier",
+          "respuesta"
+        ]
+      },
+      "TokenRecuperacionResponseDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "Token de un solo uso para `POST /auth/password/restablecer`.",
+            "example": "9b2c1a0f8e7d6c5b4a3f2e1d0c9b8a7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d2c1b"
+          },
+          "expiresIn": {
+            "type": "number",
+            "description": "Segundos de vigencia del token.",
+            "example": 600
+          }
+        },
+        "required": [
+          "token",
+          "expiresIn"
+        ]
+      },
+      "PreguntaSeguridadEstadoDto": {
+        "type": "object",
+        "properties": {
+          "configurada": {
+            "type": "boolean",
+            "description": "`true` si el usuario ya tiene una pregunta de seguridad guardada.",
+            "example": true
+          },
+          "pregunta": {
+            "type": "string",
+            "nullable": true,
+            "description": "Pregunta configurada; `null` si aún no hay ninguna. La respuesta nunca se\ndevuelve.",
+            "example": "¿Cómo se llamaba tu primera mascota?"
+          },
+          "catalogo": {
+            "description": "Preguntas permitidas para configurar.",
+            "example": [
+              "¿Cómo se llamaba tu primera mascota?",
+              "¿Cuál fue el primer libro que leíste por gusto?"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "configurada",
+          "pregunta",
+          "catalogo"
+        ]
+      },
+      "ConfigurarPreguntaSeguridadDto": {
+        "type": "object",
+        "properties": {
+          "pregunta": {
+            "type": "string",
+            "description": "Pregunta elegida; debe ser una del catálogo.",
+            "example": "¿Cómo se llamaba tu primera mascota?",
+            "enum": [
+              "¿Cómo se llamaba tu primera mascota?",
+              "¿Cuál fue el primer libro que leíste por gusto?",
+              "¿Cómo se llamaba tu maestra o maestro favorito de la primaria?",
+              "¿Cuál era el apodo de tu mejor amigo de la infancia?",
+              "¿En qué calle vivías cuando tenías diez años?",
+              "¿Cuál fue el primer concierto o evento al que asististe?",
+              "¿Cuál es el segundo nombre de tu hermano o hermana mayor?",
+              "¿Cuál era tu platillo favorito cuando eras niño o niña?"
+            ]
+          },
+          "respuesta": {
+            "type": "string",
+            "description": "Respuesta secreta. Se guarda solo como hash, sin distinguir mayúsculas,\nacentos ni espacios extremos.",
+            "example": "Firulais",
+            "minLength": 2,
+            "maxLength": 100
+          },
+          "passwordActual": {
+            "type": "string",
+            "description": "Contraseña actual del usuario, para confirmar que es el titular.",
+            "example": "BiblioTk#2026",
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "pregunta",
+          "respuesta",
+          "passwordActual"
+        ]
+      },
       "SesionActivaDto": {
         "type": "object",
         "properties": {
@@ -5136,7 +5458,8 @@
               "MFA_RESET_USUARIO",
               "MFA_CODIGOS_RESPALDO",
               "SESION_REVOCAR",
-              "USUARIO_SESIONES_REVOCAR"
+              "USUARIO_SESIONES_REVOCAR",
+              "PREGUNTA_SEGURIDAD_CONFIGURAR"
             ]
           },
           "recursoId": {

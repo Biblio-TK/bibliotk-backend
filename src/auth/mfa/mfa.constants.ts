@@ -21,6 +21,7 @@ export const ACCIONES_MFA = [
   'MFA_CODIGOS_RESPALDO',
   'SESION_REVOCAR',
   'USUARIO_SESIONES_REVOCAR',
+  'PREGUNTA_SEGURIDAD_CONFIGURAR',
 ] as const;
 
 export type AccionMfa = (typeof ACCIONES_MFA)[number];
