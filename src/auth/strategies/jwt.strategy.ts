@@ -45,6 +45,20 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       );
     }
 
+    if (user.passwordActualizadoEn) {
+      const passwordUpdatedAtSeconds = Math.floor(
+        user.passwordActualizadoEn.getTime() / 1000,
+      );
+      if (
+        typeof payload.iat !== 'number' ||
+        payload.iat < passwordUpdatedAtSeconds
+      ) {
+        throw new UnauthorizedException(
+          'La sesión fue invalidada tras un cambio de contraseña. Inicia sesión nuevamente.',
+        );
+      }
+    }
+
     return {
       id: user.id,
       email: user.email,

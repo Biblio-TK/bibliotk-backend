@@ -31,6 +31,7 @@ describe('StorageController', () => {
     apellidos: 'Mendoza',
     email: 'biblio@bibliotk.edu.mx',
     passwordHash: 'hash',
+    passwordActualizadoEn: null,
     telefono: null,
     fotografiaUrl: null,
     carreraOArea: null,

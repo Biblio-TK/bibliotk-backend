@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -7,6 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
+import { createHash, randomBytes } from 'node:crypto';
 import type { Env } from '../config/env.validation';
 import { LogsRepository } from '../database/logs.repository';
 import {
@@ -14,18 +16,33 @@ import {
   type EstadoCuenta,
   type UsuarioRecord,
 } from '../database/schema';
+import { MailService } from '../modules/mail/mail.service';
 import { UsersRepository } from '../users/users.repository';
 import { LoginResponseDto } from './dto/login-response.dto';
 import { LoginDto } from './dto/login.dto';
+import type { RestablecerPasswordDto } from './dto/restablecer-password.dto';
+import type {
+  PasswordResetMessageResponseDto,
+  SolicitarRecuperacionPasswordDto,
+} from './dto/solicitar-recuperacion-password.dto';
 import { UserProfileDto } from './dto/user-profile.dto';
 import type { MfaVerificarDto } from './mfa/dto/mfa-codigo.dto';
 import { MfaService } from './mfa/mfa.service';
 import type { JwtPayload } from './interfaces/jwt-payload.interface';
+import { PasswordResetRepository } from './password-reset.repository';
 
 export interface RequestMetadata {
   ip?: string;
   userAgent?: string;
 }
+
+const PASSWORD_BCRYPT_ROUNDS = 10;
+const MENSAJE_SOLICITUD_RECUPERACION =
+  'Si el correo está registrado y la cuenta se encuentra activa, recibirás un enlace para restablecer tu contraseña en unos minutos.';
+const MENSAJE_TOKEN_INVALIDO =
+  'El enlace de recuperación es inválido o ha expirado. Solicita uno nuevo.';
+const MENSAJE_PASSWORD_RESTABLECIDA =
+  'Tu contraseña ha sido restablecida correctamente. Ya puedes iniciar sesión.';
 
 @Injectable()
 export class AuthService {
@@ -35,6 +52,8 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService<Env, true>,
     private readonly mfaService: MfaService,
+    private readonly passwordResetRepository: PasswordResetRepository,
+    private readonly mailService: MailService,
   ) {}
 
   async login(
@@ -203,6 +222,173 @@ export class AuthService {
     }
 
     return this.mapToUserProfileDto(user);
+  }
+
+  /**
+   * Genera un token de recuperación de un solo uso y envía el enlace por correo
+   * cuando la cuenta existe y está ACTIVA, respondiendo siempre de forma genérica.
+   */
+  async solicitarRecuperacionPassword(
+    dto: SolicitarRecuperacionPasswordDto,
+    meta: RequestMetadata = {},
+  ): Promise<PasswordResetMessageResponseDto> {
+    const user = await this.usersRepository.findByEmail(dto.email);
+
+    if (user && user.estado === 'ACTIVO') {
+      const rawToken = randomBytes(32).toString('hex');
+      const tokenHash = this.hashResetToken(rawToken);
+      const ttlMinutos = this.configService.get('PASSWORD_RESET_TTL_MINUTES', {
+        infer: true,
+      });
+      const ahora = new Date();
+      const expiraEn = new Date(ahora.getTime() + ttlMinutos * 60_000);
+      const frontendUrlRaw =
+        this.configService.get('FRONTEND_URL', { infer: true }) ||
+        'http://localhost:4200';
+      const enlace = `${frontendUrlRaw.replace(/\/+$/, '')}/restablecer-password?token=${rawToken}`;
+
+      await this.passwordResetRepository.reemplazarTokenUsuarioTx({
+        usuarioId: user.id,
+        tokenHash,
+        expiraEn,
+        ipSolicitud: meta.ip ?? null,
+        ahora,
+      });
+
+      await this.mailService.enviarRecuperacionPassword({
+        para: user.email,
+        nombre: user.nombre,
+        enlace,
+        ttlMinutos,
+      });
+
+      await this.logsRepository.create({
+        usuarioId: user.id,
+        rolEnMomento: user.rol,
+        nivel: 'SEGURIDAD',
+        modulo: 'AUTH',
+        accion: 'PASSWORD_RESET_SOLICITADO',
+        entidadAfectada: 'usuarios',
+        entidadId: user.id,
+        detallesAdicionales:
+          'Se generó y envió un enlace de recuperación de contraseña.',
+        direccionIp: meta.ip ?? null,
+        userAgent: meta.userAgent ?? null,
+      });
+    }
+
+    return { message: MENSAJE_SOLICITUD_RECUPERACION };
+  }
+
+  /**
+   * Valida el token de recuperación, actualiza la contraseña con bcrypt, invalida
+   * tokens y sesiones JWT previas sin desactivar el MFA del usuario.
+   */
+  async restablecerPassword(
+    dto: RestablecerPasswordDto,
+    meta: RequestMetadata = {},
+  ): Promise<PasswordResetMessageResponseDto> {
+    const tokenHash = this.hashResetToken(dto.token.trim());
+    const registro =
+      await this.passwordResetRepository.findByTokenHashConUsuario(tokenHash);
+    const ahora = new Date();
+
+    if (!registro) {
+      await this.registrarTokenInvalido(null, null, meta, 'Token inexistente.');
+      throw new BadRequestException(MENSAJE_TOKEN_INVALIDO);
+    }
+
+    if (registro.token.usadoEn !== null) {
+      await this.registrarTokenInvalido(
+        registro.usuario,
+        registro.token.id,
+        meta,
+        'Token ya utilizado o invalidado previamente.',
+      );
+      throw new BadRequestException(MENSAJE_TOKEN_INVALIDO);
+    }
+
+    if (registro.token.expiraEn.getTime() <= ahora.getTime()) {
+      await this.registrarTokenInvalido(
+        registro.usuario,
+        registro.token.id,
+        meta,
+        'Token de recuperación expirado.',
+      );
+      throw new BadRequestException(MENSAJE_TOKEN_INVALIDO);
+    }
+
+    if (registro.usuario.estado !== 'ACTIVO') {
+      await this.registrarTokenInvalido(
+        registro.usuario,
+        registro.token.id,
+        meta,
+        `Cuenta en estado no activo (${registro.usuario.estado}).`,
+      );
+      throw new BadRequestException(MENSAJE_TOKEN_INVALIDO);
+    }
+
+    const passwordHash = await bcrypt.hash(
+      dto.nuevaPassword,
+      PASSWORD_BCRYPT_ROUNDS,
+    );
+    const completado =
+      await this.passwordResetRepository.completarRestablecimientoTx({
+        tokenId: registro.token.id,
+        usuarioId: registro.usuario.id,
+        passwordHash,
+        ahora,
+      });
+
+    if (!completado) {
+      await this.registrarTokenInvalido(
+        registro.usuario,
+        registro.token.id,
+        meta,
+        'Token consumido concurrentemente o expirado durante la transacción.',
+      );
+      throw new BadRequestException(MENSAJE_TOKEN_INVALIDO);
+    }
+
+    await this.logsRepository.create({
+      usuarioId: registro.usuario.id,
+      rolEnMomento: registro.usuario.rol,
+      nivel: 'SEGURIDAD',
+      modulo: 'AUTH',
+      accion: 'PASSWORD_RESET_COMPLETADO',
+      entidadAfectada: 'usuarios',
+      entidadId: registro.usuario.id,
+      detallesAdicionales:
+        'Contraseña restablecida mediante token de recuperación; sesiones JWT previas invalidadas.',
+      direccionIp: meta.ip ?? null,
+      userAgent: meta.userAgent ?? null,
+    });
+
+    return { message: MENSAJE_PASSWORD_RESTABLECIDA };
+  }
+
+  private hashResetToken(rawToken: string): string {
+    return createHash('sha256').update(rawToken).digest('hex');
+  }
+
+  private async registrarTokenInvalido(
+    usuario: UsuarioRecord | null,
+    tokenId: string | null,
+    meta: RequestMetadata,
+    detalle: string,
+  ): Promise<void> {
+    await this.logsRepository.create({
+      usuarioId: usuario?.id ?? null,
+      rolEnMomento: usuario?.rol ?? null,
+      nivel: 'SEGURIDAD',
+      modulo: 'AUTH',
+      accion: 'PASSWORD_RESET_TOKEN_INVALIDO',
+      entidadAfectada: 'tokens_recuperacion_password',
+      entidadId: tokenId,
+      detallesAdicionales: detalle,
+      direccionIp: meta.ip ?? null,
+      userAgent: meta.userAgent ?? null,
+    });
   }
 
   private mapToUserProfileDto(user: UsuarioRecord): UserProfileDto {

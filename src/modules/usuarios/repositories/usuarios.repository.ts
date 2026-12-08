@@ -993,8 +993,13 @@ export class UsuariosRepository {
   }
 
   private sanitizeUserForAudit(user: UsuarioRecord): UsuarioPublicoRecord {
-    const { passwordHash: _omittedPassword, ...publicUser } = user;
+    const {
+      passwordHash: _omittedPassword,
+      passwordActualizadoEn: _omittedPasswordUpdatedAt,
+      ...publicUser
+    } = user;
     void _omittedPassword;
+    void _omittedPasswordUpdatedAt;
     return publicUser;
   }
 }

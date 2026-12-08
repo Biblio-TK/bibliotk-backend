@@ -58,6 +58,7 @@ describe('UsuariosService', () => {
     apellidos: 'González Rojas',
     email: 'mfernanda.gonzalez@universidad.edu.mx',
     passwordHash: '$2b$10$hashedPasswordMock',
+    passwordActualizadoEn: null,
     telefono: '+525512345678',
     fotografiaUrl: 'https://storage.bibliotk.edu.mx/perfiles/202614098.webp',
     carreraOArea: 'Ingeniería en Sistemas Computacionales',

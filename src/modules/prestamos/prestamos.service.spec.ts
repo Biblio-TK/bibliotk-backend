@@ -64,6 +64,7 @@ describe('PrestamosService', () => {
     apellidos: 'Ramírez Treviño',
     email: 'lector@bibliotk.utt.edu.mx',
     passwordHash: 'hash',
+    passwordActualizadoEn: null,
     telefono: '8711000003',
     fotografiaUrl: null,
     carreraOArea: 'Ingeniería en Desarrollo y Gestión de Software',

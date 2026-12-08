@@ -45,6 +45,9 @@ export const usuarios = pgTable(
     apellidos: varchar('apellidos', { length: 100 }).notNull(),
     email: varchar('email', { length: 150 }).notNull().unique(),
     passwordHash: text('password_hash').notNull(),
+    passwordActualizadoEn: timestamp('password_actualizado_en', {
+      withTimezone: true,
+    }),
     telefono: varchar('telefono', { length: 20 }),
     fotografiaUrl: text('fotografia_url'),
     carreraOArea: varchar('carrera_o_area', { length: 120 }),
@@ -93,11 +96,29 @@ export const credencialesQr = pgTable('credenciales_qr', {
     .defaultNow(),
 });
 
-export const usuariosRelations = relations(usuarios, ({ one }) => ({
+export const tokensRecuperacionPassword = pgTable(
+  'tokens_recuperacion_password',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    usuarioId: uuid('usuario_id')
+      .notNull()
+      .references(() => usuarios.id, { onDelete: 'cascade' }),
+    tokenHash: text('token_hash').notNull().unique(),
+    expiraEn: timestamp('expira_en', { withTimezone: true }).notNull(),
+    usadoEn: timestamp('usado_en', { withTimezone: true }),
+    ipSolicitud: varchar('ip_solicitud', { length: 45 }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+);
+
+export const usuariosRelations = relations(usuarios, ({ one, many }) => ({
   credencialQr: one(credencialesQr, {
     fields: [usuarios.id],
     references: [credencialesQr.usuarioId],
   }),
+  tokensRecuperacionPassword: many(tokensRecuperacionPassword),
   aprobadoPor: one(usuarios, {
     fields: [usuarios.aprobadoPorId],
     references: [usuarios.id],
@@ -112,8 +133,25 @@ export const credencialesQrRelations = relations(credencialesQr, ({ one }) => ({
   }),
 }));
 
+export const tokensRecuperacionPasswordRelations = relations(
+  tokensRecuperacionPassword,
+  ({ one }) => ({
+    usuario: one(usuarios, {
+      fields: [tokensRecuperacionPassword.usuarioId],
+      references: [usuarios.id],
+    }),
+  }),
+);
+
 export type UsuarioRecord = typeof usuarios.$inferSelect;
 export type NuevoUsuarioRecord = typeof usuarios.$inferInsert;
 export type CredencialQrRecord = typeof credencialesQr.$inferSelect;
 export type NuevaCredencialQrRecord = typeof credencialesQr.$inferInsert;
-export type UsuarioPublicoRecord = Omit<UsuarioRecord, 'passwordHash'>;
+export type TokenRecuperacionPasswordRecord =
+  typeof tokensRecuperacionPassword.$inferSelect;
+export type NuevoTokenRecuperacionPasswordRecord =
+  typeof tokensRecuperacionPassword.$inferInsert;
+export type UsuarioPublicoRecord = Omit<
+  UsuarioRecord,
+  'passwordHash' | 'passwordActualizadoEn'
+>;
