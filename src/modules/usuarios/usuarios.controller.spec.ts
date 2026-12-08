@@ -265,6 +265,7 @@ describe('UsuariosController', () => {
       ...mockUsuarioPublico,
       id: '550e8400-e29b-41d4-a716-446655440000',
       passwordHash: '$2b$10$hashedPasswordMock',
+      passwordActualizadoEn: null,
       rol: 'LECTOR',
       estado: 'ACTIVO',
     };

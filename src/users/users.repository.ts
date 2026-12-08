@@ -19,6 +19,16 @@ export class UsersRepository {
     return user;
   }
 
+  async findByEmail(email: string): Promise<UsuarioRecord | undefined> {
+    const normalized = email.trim();
+    const [user] = await this.db
+      .select()
+      .from(usuarios)
+      .where(sql`LOWER(${usuarios.email}) = LOWER(${normalized})`)
+      .limit(1);
+    return user;
+  }
+
   async findByEmailOrIdentifier(
     identifier: string,
   ): Promise<UsuarioRecord | undefined> {

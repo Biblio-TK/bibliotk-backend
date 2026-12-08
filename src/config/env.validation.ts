@@ -72,6 +72,30 @@ export const envSchema = z
       .int()
       .positive()
       .default(10 * 1024 * 1024),
+    /**
+     * Configuración SMTP para envío de correos (recuperación de contraseña).
+     * `SMTP_HOST` y `FRONTEND_URL` son obligatorias cuando `NODE_ENV=production`.
+     */
+    SMTP_HOST: z.string().trim().default(''),
+    SMTP_PORT: z.coerce.number().int().positive().max(65535).default(1025),
+    SMTP_SECURE: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((value) => value === 'true'),
+    SMTP_USER: z.string().trim().default(''),
+    SMTP_PASS: z.string().default(''),
+    SMTP_FROM: z
+      .string()
+      .trim()
+      .min(1)
+      .default('Biblio-TK <no-reply@bibliotk.local>'),
+    FRONTEND_URL: z.string().trim().default(''),
+    PASSWORD_RESET_TTL_MINUTES: z.coerce
+      .number()
+      .int()
+      .min(5)
+      .max(1440)
+      .default(30),
   })
   .superRefine((env, ctx) => {
     const keyLength =
@@ -99,6 +123,37 @@ export const envSchema = z
         message:
           'RECAPTCHA_SECRET_KEY es obligatoria cuando NODE_ENV=production.',
       });
+    }
+    if (env.NODE_ENV === 'production' && env.SMTP_HOST.length === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['SMTP_HOST'],
+        message: 'SMTP_HOST es obligatoria cuando NODE_ENV=production.',
+      });
+    }
+    if (env.NODE_ENV === 'production' && env.FRONTEND_URL.length === 0) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FRONTEND_URL'],
+        message: 'FRONTEND_URL es obligatoria cuando NODE_ENV=production.',
+      });
+    }
+    if (env.FRONTEND_URL.length > 0) {
+      let isValidHttpUrl = false;
+      try {
+        const parsed = new URL(env.FRONTEND_URL);
+        isValidHttpUrl =
+          parsed.protocol === 'http:' || parsed.protocol === 'https:';
+      } catch {
+        isValidHttpUrl = false;
+      }
+      if (!isValidHttpUrl) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['FRONTEND_URL'],
+          message: 'FRONTEND_URL debe ser una URL http o https válida.',
+        });
+      }
     }
   });
 

@@ -16,6 +16,7 @@ describe('UsuariosRepository (auditoría forense)', () => {
     apellidos: 'González Rojas',
     email: 'mfernanda.gonzalez@universidad.edu.mx',
     passwordHash: '$2b$10$secretHash',
+    passwordActualizadoEn: null,
     telefono: '+525512345678',
     fotografiaUrl: null,
     carreraOArea: 'Ingeniería en Sistemas Computacionales',

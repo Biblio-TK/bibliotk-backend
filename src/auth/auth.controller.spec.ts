@@ -7,7 +7,15 @@ import type { UserProfileDto } from './dto/user-profile.dto';
 
 describe('AuthController', () => {
   let controller: AuthController;
-  let authService: jest.Mocked<Pick<AuthService, 'login' | 'getProfile'>>;
+  let authService: jest.Mocked<
+    Pick<
+      AuthService,
+      | 'login'
+      | 'getProfile'
+      | 'solicitarRecuperacionPassword'
+      | 'restablecerPassword'
+    >
+  >;
 
   const mockUserProfile: UserProfileDto = {
     id: '550e8400-e29b-41d4-a716-446655440000',
@@ -29,6 +37,8 @@ describe('AuthController', () => {
     authService = {
       login: jest.fn(),
       getProfile: jest.fn(),
+      solicitarRecuperacionPassword: jest.fn(),
+      restablecerPassword: jest.fn(),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -78,5 +88,46 @@ describe('AuthController', () => {
 
     expect(result).toEqual(mockUserProfile);
     expect(authService.getProfile).toHaveBeenCalledWith(mockUserProfile.id);
+  });
+
+  it('debe delegar solicitarRecuperacionPassword() con metadatos HTTP', async () => {
+    const response = { message: 'Solicitud procesada.' };
+    authService.solicitarRecuperacionPassword.mockResolvedValue(response);
+
+    const dto = { email: 'lector@bibliotk.utt.edu.mx' };
+    const mockReq = {
+      ip: '198.51.100.10',
+      headers: { 'user-agent': 'TestAgent' },
+    } as unknown as Request;
+
+    const result = await controller.solicitarRecuperacionPassword(dto, mockReq);
+
+    expect(result).toEqual(response);
+    expect(authService.solicitarRecuperacionPassword).toHaveBeenCalledWith(
+      dto,
+      {
+        ip: '198.51.100.10',
+        userAgent: 'TestAgent',
+      },
+    );
+  });
+
+  it('debe delegar restablecerPassword() con metadatos HTTP', async () => {
+    const response = { message: 'Contraseña restablecida.' };
+    authService.restablecerPassword.mockResolvedValue(response);
+
+    const dto = { token: 'tok-123', nuevaPassword: 'NuevaClave#2026' };
+    const mockReq = {
+      ip: '198.51.100.11',
+      headers: { 'user-agent': 'TestAgent' },
+    } as unknown as Request;
+
+    const result = await controller.restablecerPassword(dto, mockReq);
+
+    expect(result).toEqual(response);
+    expect(authService.restablecerPassword).toHaveBeenCalledWith(dto, {
+      ip: '198.51.100.11',
+      userAgent: 'TestAgent',
+    });
   });
 });

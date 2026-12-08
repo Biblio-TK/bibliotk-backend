@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { JwtModule, type JwtSignOptions } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import type { Env } from '../config/env.validation';
+import { MailModule } from '../modules/mail/mail.module';
 import { UsersModule } from '../users/users.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
@@ -13,12 +14,14 @@ import { MfaTokenGuard } from './mfa/guards/mfa-token.guard';
 import { MfaController } from './mfa/mfa.controller';
 import { MfaRepository } from './mfa/mfa.repository';
 import { MfaService } from './mfa/mfa.service';
+import { PasswordResetRepository } from './password-reset.repository';
 import { JwtStrategy } from './strategies/jwt.strategy';
 
 @Global()
 @Module({
   imports: [
     UsersModule,
+    MailModule,
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({
       inject: [ConfigService],
@@ -38,6 +41,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
   controllers: [AuthController, MfaController],
   providers: [
     AuthService,
+    PasswordResetRepository,
     JwtStrategy,
     JwtAuthGuard,
     RolesGuard,

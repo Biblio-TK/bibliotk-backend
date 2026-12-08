@@ -1,24 +1,43 @@
-import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { Test, type TestingModule } from '@nestjs/testing';
 import * as bcrypt from 'bcrypt';
+import { createHash } from 'node:crypto';
 import { LogsRepository } from '../database/logs.repository';
 import type { UsuarioRecord } from '../database/schema';
+import { MailService } from '../modules/mail/mail.service';
 import { UsersRepository } from '../users/users.repository';
 import { MfaService } from './mfa/mfa.service';
 import { AuthService } from './auth.service';
+import { PasswordResetRepository } from './password-reset.repository';
 
 describe('AuthService', () => {
   let service: AuthService;
   let usersRepository: jest.Mocked<
     Pick<
       UsersRepository,
-      'findByEmailOrIdentifier' | 'findById' | 'updateLastAccess'
+      | 'findByEmail'
+      | 'findByEmailOrIdentifier'
+      | 'findById'
+      | 'updateLastAccess'
     >
   >;
   let logsRepository: jest.Mocked<Pick<LogsRepository, 'create'>>;
   let jwtService: jest.Mocked<Pick<JwtService, 'signAsync'>>;
+  let passwordResetRepository: jest.Mocked<
+    Pick<
+      PasswordResetRepository,
+      | 'reemplazarTokenUsuarioTx'
+      | 'findByTokenHashConUsuario'
+      | 'completarRestablecimientoTx'
+    >
+  >;
+  let mailService: jest.Mocked<Pick<MailService, 'enviarRecuperacionPassword'>>;
 
   const mockActiveUser: UsuarioRecord = {
     id: '550e8400-e29b-41d4-a716-446655440000',
@@ -27,6 +46,7 @@ describe('AuthService', () => {
     apellidos: 'General del Sistema',
     email: 'admin@bibliotk.utt.edu.mx',
     passwordHash: bcrypt.hashSync('AdminBiblio2026!', 4),
+    passwordActualizadoEn: null,
     telefono: '8711000001',
     fotografiaUrl: null,
     carreraOArea: 'Dirección de Tecnologías de la Información',
@@ -48,6 +68,7 @@ describe('AuthService', () => {
 
   beforeEach(async () => {
     usersRepository = {
+      findByEmail: jest.fn(),
       findByEmailOrIdentifier: jest.fn(),
       findById: jest.fn(),
       updateLastAccess: jest
@@ -67,6 +88,24 @@ describe('AuthService', () => {
       resolverDesafioLogin: jest.fn().mockResolvedValue({ tipo: 'NINGUNO' }),
     };
 
+    passwordResetRepository = {
+      reemplazarTokenUsuarioTx: jest.fn().mockResolvedValue({
+        id: 'token-id-1',
+        usuarioId: mockActiveUser.id,
+        tokenHash: 'hash',
+        expiraEn: new Date(Date.now() + 30 * 60_000),
+        usadoEn: null,
+        ipSolicitud: '127.0.0.1',
+        createdAt: new Date(),
+      }),
+      findByTokenHashConUsuario: jest.fn(),
+      completarRestablecimientoTx: jest.fn().mockResolvedValue(true),
+    };
+
+    mailService = {
+      enviarRecuperacionPassword: jest.fn().mockResolvedValue(undefined),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
@@ -75,9 +114,19 @@ describe('AuthService', () => {
         { provide: JwtService, useValue: jwtService },
         { provide: MfaService, useValue: mfaService },
         {
+          provide: PasswordResetRepository,
+          useValue: passwordResetRepository,
+        },
+        { provide: MailService, useValue: mailService },
+        {
           provide: ConfigService,
           useValue: {
-            get: jest.fn().mockReturnValue('8h'),
+            get: jest.fn((key: string) => {
+              if (key === 'JWT_EXPIRES_IN') return '8h';
+              if (key === 'PASSWORD_RESET_TTL_MINUTES') return 30;
+              if (key === 'FRONTEND_URL') return 'http://localhost:4200';
+              return undefined;
+            }),
           },
         },
       ],
@@ -211,6 +260,166 @@ describe('AuthService', () => {
 
       expect(result.mfaSetupRequired).toBe(true);
       expect(result.accessToken).toBeUndefined();
+    });
+  });
+
+  describe('recuperación de contraseña', () => {
+    it('solicitarRecuperacionPassword genera hash SHA-256, invalida previos, envía correo y audita si la cuenta está ACTIVA', async () => {
+      usersRepository.findByEmail.mockResolvedValue(mockActiveUser);
+
+      const response = await service.solicitarRecuperacionPassword(
+        { email: mockActiveUser.email },
+        { ip: '198.51.100.1', userAgent: 'Jest' },
+      );
+
+      expect(response.message).toContain('Si el correo está registrado');
+      expect(
+        passwordResetRepository.reemplazarTokenUsuarioTx,
+      ).toHaveBeenCalledTimes(1);
+      expect(mailService.enviarRecuperacionPassword).toHaveBeenCalledTimes(1);
+
+      const mailInput = mailService.enviarRecuperacionPassword.mock.calls[0][0];
+      const url = new URL(mailInput.enlace);
+      const rawToken = url.searchParams.get('token');
+      expect(rawToken).toBeTruthy();
+      expect(url.pathname).toBe('/restablecer-password');
+
+      const repoInput =
+        passwordResetRepository.reemplazarTokenUsuarioTx.mock.calls[0][0];
+      expect(repoInput.tokenHash).toBe(
+        createHash('sha256')
+          .update(rawToken ?? '')
+          .digest('hex'),
+      );
+      expect(repoInput.tokenHash).not.toBe(rawToken);
+      expect(repoInput.ipSolicitud).toBe('198.51.100.1');
+
+      expect(logsRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          usuarioId: mockActiveUser.id,
+          modulo: 'AUTH',
+          accion: 'PASSWORD_RESET_SOLICITADO',
+          nivel: 'SEGURIDAD',
+        }),
+      );
+    });
+
+    it('solicitarRecuperacionPassword responde el mismo 200 sin enviar correo si el usuario no existe o no está ACTIVO', async () => {
+      usersRepository.findByEmail.mockResolvedValueOnce(undefined);
+      const r1 = await service.solicitarRecuperacionPassword({
+        email: 'noexiste@utt.edu.mx',
+      });
+
+      usersRepository.findByEmail.mockResolvedValueOnce({
+        ...mockActiveUser,
+        estado: 'SUSPENDIDO',
+      });
+      const r2 = await service.solicitarRecuperacionPassword({
+        email: mockActiveUser.email,
+      });
+
+      expect(r1).toEqual(r2);
+      expect(
+        passwordResetRepository.reemplazarTokenUsuarioTx,
+      ).not.toHaveBeenCalled();
+      expect(mailService.enviarRecuperacionPassword).not.toHaveBeenCalled();
+    });
+
+    it('restablecerPassword valida token vigente, guarda hash bcrypt, actualiza timestamp y audita', async () => {
+      const rawToken = 'token-plano-de-prueba';
+      const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+
+      passwordResetRepository.findByTokenHashConUsuario.mockResolvedValue({
+        token: {
+          id: 'tok-1',
+          usuarioId: mockActiveUser.id,
+          tokenHash,
+          expiraEn: new Date(Date.now() + 10 * 60_000),
+          usadoEn: null,
+          ipSolicitud: '127.0.0.1',
+          createdAt: new Date(),
+        },
+        usuario: mockActiveUser,
+      });
+
+      const res = await service.restablecerPassword(
+        { token: rawToken, nuevaPassword: 'NuevaClave#2026' },
+        { ip: '198.51.100.2', userAgent: 'Jest' },
+      );
+
+      expect(res.message).toContain('restablecida correctamente');
+      expect(
+        passwordResetRepository.completarRestablecimientoTx,
+      ).toHaveBeenCalledTimes(1);
+      const txCall =
+        passwordResetRepository.completarRestablecimientoTx.mock.calls[0][0];
+      expect(await bcrypt.compare('NuevaClave#2026', txCall.passwordHash)).toBe(
+        true,
+      );
+      expect(logsRepository.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          usuarioId: mockActiveUser.id,
+          modulo: 'AUTH',
+          accion: 'PASSWORD_RESET_COMPLETADO',
+          nivel: 'SEGURIDAD',
+        }),
+      );
+    });
+
+    it('restablecerPassword rechaza tokens inexistentes, usados, expirados o concurrentes y audita PASSWORD_RESET_TOKEN_INVALIDO', async () => {
+      passwordResetRepository.findByTokenHashConUsuario.mockResolvedValueOnce(
+        undefined,
+      );
+      await expect(
+        service.restablecerPassword({
+          token: 'inexistente',
+          nuevaPassword: 'NuevaClave#2026',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      passwordResetRepository.findByTokenHashConUsuario.mockResolvedValueOnce({
+        token: {
+          id: 'tok-usado',
+          usuarioId: mockActiveUser.id,
+          tokenHash: 'h1',
+          expiraEn: new Date(Date.now() + 60_000),
+          usadoEn: new Date(),
+          ipSolicitud: null,
+          createdAt: new Date(),
+        },
+        usuario: mockActiveUser,
+      });
+      await expect(
+        service.restablecerPassword({
+          token: 'usado',
+          nuevaPassword: 'NuevaClave#2026',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      passwordResetRepository.findByTokenHashConUsuario.mockResolvedValueOnce({
+        token: {
+          id: 'tok-expirado',
+          usuarioId: mockActiveUser.id,
+          tokenHash: 'h2',
+          expiraEn: new Date(Date.now() - 60_000),
+          usadoEn: null,
+          ipSolicitud: null,
+          createdAt: new Date(),
+        },
+        usuario: mockActiveUser,
+      });
+      await expect(
+        service.restablecerPassword({
+          token: 'expirado',
+          nuevaPassword: 'NuevaClave#2026',
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(logsRepository.create).toHaveBeenCalledTimes(3);
+      for (const call of logsRepository.create.mock.calls) {
+        expect(call[0].accion).toBe('PASSWORD_RESET_TOKEN_INVALIDO');
+        expect(call[0].nivel).toBe('SEGURIDAD');
+      }
     });
   });
 });

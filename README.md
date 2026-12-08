@@ -75,6 +75,18 @@ Recuperación de último recurso en servidor (si un administrador pierde su aute
 npm run mfa:reset -- <matricula|email>
 ```
 
+## Correo Electrónico y Recuperación de Contraseña (SMTP / Mailpit)
+
+El flujo de recuperación (`POST /auth/password/solicitar` y `POST /auth/password/restablecer`) utiliza **Nodemailer** sobre SMTP estándar y almacena únicamente el hash SHA-256 de los tokens en `tokens_recuperacion_password`.
+
+Variables de entorno relevantes (ver [`.env.example`](.env.example)):
+- `SMTP_HOST` y `FRONTEND_URL`: **obligatorias cuando `NODE_ENV=production`**. En desarrollo con `bibliotk-infra`, usa `SMTP_HOST=mailpit` (en Docker) o `localhost` (ejecución local) y `FRONTEND_URL=http://localhost:4200`.
+- `SMTP_PORT` (default `1025`), `SMTP_SECURE` (`false` para Mailpit o STARTTLS en `587`/`2525`; `true` para TLS implícito en `465`).
+- `SMTP_USER` y `SMTP_PASS`: opcionales en local con Mailpit; requeridas al conectar un proveedor SMTP real.
+- `SMTP_FROM` (default `Biblio-TK <no-reply@bibliotk.local>`) y `PASSWORD_RESET_TTL_MINUTES` (default `30`, rango `5`–`1440`).
+
+Con Mailpit levantado desde `bibliotk-infra` (`make up-db`), los correos enviados quedan capturados en [http://localhost:8025](http://localhost:8025) sin realizar envíos reales.
+
 ## Deployment
 
 When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.

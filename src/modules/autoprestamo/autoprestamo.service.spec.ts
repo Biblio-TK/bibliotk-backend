@@ -69,6 +69,7 @@ describe('AutoprestamoService', () => {
     apellidos: 'Ramírez Treviño',
     email: lectorActor.email,
     passwordHash: 'hash',
+    passwordActualizadoEn: null,
     telefono: null,
     fotografiaUrl: null,
     carreraOArea: 'Software',

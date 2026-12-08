@@ -13,6 +13,7 @@ import { AutoprestamoModule } from './modules/autoprestamo/autoprestamo.module';
 import { BooksModule } from './modules/books/books.module';
 import { CatalogoModule } from './modules/catalogo/catalogo.module';
 import { CirculacionModule } from './modules/circulacion/circulacion.module';
+import { MailModule } from './modules/mail/mail.module';
 import { MultasModule } from './modules/multas/multas.module';
 import { PrestamosModule } from './modules/prestamos/prestamos.module';
 import { StorageModule } from './modules/storage/storage.module';
@@ -36,6 +37,7 @@ import { UsersModule } from './users/users.module';
     ScheduleModule.forRoot(),
     DatabaseModule,
     StorageModule,
+    MailModule,
     UsersModule,
     AuthModule,
     BooksModule,

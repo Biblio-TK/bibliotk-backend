@@ -17,6 +17,7 @@ describe('JwtStrategy', () => {
     apellidos: 'Mendoza',
     email: 'bib@bibliotk.utt.edu.mx',
     passwordHash: 'hash',
+    passwordActualizadoEn: null,
     telefono: null,
     fotografiaUrl: null,
     carreraOArea: null,
@@ -101,5 +102,39 @@ describe('JwtStrategy', () => {
     await expect(
       strategy.validate(basePayload({ scope: 'access' })),
     ).rejects.toThrow(ForbiddenException);
+  });
+
+  it('rechaza con 401 los JWT emitidos antes de passwordActualizadoEn o sin iat', async () => {
+    const passwordUpdatedAt = new Date('2026-12-08T05:00:00.500Z');
+    const updatedAtSeconds = Math.floor(passwordUpdatedAt.getTime() / 1000);
+    usersRepository.findById.mockResolvedValue({
+      ...activeUser,
+      passwordActualizadoEn: passwordUpdatedAt,
+    });
+
+    await expect(
+      strategy.validate(
+        basePayload({ scope: 'access', iat: updatedAtSeconds - 1 }),
+      ),
+    ).rejects.toThrow(UnauthorizedException);
+
+    await expect(
+      strategy.validate(basePayload({ scope: 'access' })),
+    ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('acepta los JWT emitidos en o después del segundo de passwordActualizadoEn', async () => {
+    const passwordUpdatedAt = new Date('2026-12-08T05:00:00.500Z');
+    const updatedAtSeconds = Math.floor(passwordUpdatedAt.getTime() / 1000);
+    usersRepository.findById.mockResolvedValue({
+      ...activeUser,
+      passwordActualizadoEn: passwordUpdatedAt,
+    });
+
+    await expect(
+      strategy.validate(
+        basePayload({ scope: 'access', iat: updatedAtSeconds }),
+      ),
+    ).resolves.toMatchObject({ id: activeUser.id });
   });
 });
