@@ -94,7 +94,7 @@ describe('IsbnMetadataProvider', () => {
         idioma: 'en',
         numeroPaginas: 464,
         descripcion: 'Manual de código limpio',
-        portadaUrl: 'https://books.google.com/cover.jpg',
+        portadaUrl: 'https://books.google.com/cover.jpg?zoom=1',
       },
     });
   });
@@ -215,7 +215,8 @@ describe('IsbnMetadataProvider', () => {
         idioma: 'es',
         numeroPaginas: 464,
         descripcion: 'Sinopsis desde OpenLibrary Edition.',
-        portadaUrl: 'https://covers.openlibrary.org/b/id/123456-L.jpg',
+        portadaUrl:
+          'https://covers.openlibrary.org/b/id/123456-L.jpg?default=false',
       },
     });
   });
@@ -274,7 +275,8 @@ describe('IsbnMetadataProvider', () => {
         idioma: 'es',
         numeroPaginas: 750,
         descripcion: null,
-        portadaUrl: 'https://covers.openlibrary.org/b/id/987654-L.jpg',
+        portadaUrl:
+          'https://covers.openlibrary.org/b/id/987654-L.jpg?default=false',
       },
     });
   });
@@ -362,5 +364,71 @@ describe('IsbnMetadataProvider', () => {
     const result = await provider.fetchByIsbn('9780132350884');
 
     expect(result).toBeNull();
+  });
+
+  it('debe normalizar URLs de Google Books forzando HTTPS, zoom=1 y eliminando edge=curl', async () => {
+    fetchSpy.mockResolvedValueOnce(
+      buildJsonResponse({
+        items: [
+          {
+            volumeInfo: {
+              title: 'Clean Architecture',
+              authors: ['Robert C. Martin'],
+              publisher: 'Prentice Hall',
+              categories: ['Computers'],
+              publishedDate: '2017',
+              language: 'en',
+              pageCount: 432,
+              description: 'Arquitectura limpia',
+              imageLinks: {
+                thumbnail:
+                  'http://books.google.com/books/content?id=abc&printsec=frontcover&img=1&zoom=5&edge=curl&source=gbs_api',
+              },
+            },
+          },
+        ],
+      }),
+    );
+
+    const result = await provider.fetchByIsbn('9780134494166');
+
+    expect(result?.metadata.portadaUrl).toBe(
+      'https://books.google.com/books/content?id=abc&printsec=frontcover&img=1&zoom=1&source=gbs_api',
+    );
+  });
+
+  it('debe agregar ?default=false a la portada proveniente de Open Library /api/books', async () => {
+    fetchSpy.mockImplementation((input: string | URL) => {
+      const url = String(input);
+      if (url.includes('googleapis.com')) {
+        return Promise.resolve(buildJsonResponse({ items: [] }));
+      }
+      if (url.includes('/api/books')) {
+        return Promise.resolve(
+          buildJsonResponse({
+            'ISBN:9780132350884': {
+              title: 'Clean Code',
+              authors: [{ name: 'Robert C. Martin' }],
+              publishers: [{ name: 'Prentice Hall' }],
+              subjects: [{ name: 'Programming' }],
+              publish_date: '2008',
+              number_of_pages: 464,
+              notes: 'Edición Open Library',
+              cover: {
+                large: 'http://covers.openlibrary.org/b/id/554433-L.jpg',
+              },
+            },
+          }),
+        );
+      }
+      return Promise.resolve(buildJsonResponse({}, 404));
+    });
+
+    const result = await provider.fetchByIsbn('9780132350884');
+
+    expect(result?.source).toBe('OPEN_LIBRARY');
+    expect(result?.metadata.portadaUrl).toBe(
+      'https://covers.openlibrary.org/b/id/554433-L.jpg?default=false',
+    );
   });
 });
