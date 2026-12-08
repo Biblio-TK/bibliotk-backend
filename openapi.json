@@ -360,6 +360,162 @@
         ]
       }
     },
+    "/auth/sesiones": {
+      "get": {
+        "description": "Devuelve las sesiones no cerradas ni expiradas, ordenadas por última actividad. La sesión del token actual lleva `actual: true`.",
+        "operationId": "listarSesiones",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Sesiones vigentes del usuario.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SesionActivaDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token JWT ausente, inválido, expirado o de una sesión cerrada."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Listar sesiones activas del usuario",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/auth/sesiones/cerrar-otras": {
+      "post": {
+        "description": "Revoca todas las sesiones vigentes salvo la del token actual. El personal con MFA debe enviar una prueba step-up (`X-MFA-Proof`).",
+        "operationId": "cerrarOtrasSesiones",
+        "parameters": [
+          {
+            "name": "X-MFA-Proof",
+            "in": "header",
+            "description": "Prueba MFA de un solo uso para la acción SESION_REVOCAR. Obligatoria para personal con MFA.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sesiones cerradas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SesionesRevocadasResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token JWT ausente, inválido, expirado o de una sesión cerrada."
+          },
+          "403": {
+            "description": "Sin privilegios, o falta/es inválida la prueba MFA (code MFA_REQUIRED)."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cerrar las demás sesiones",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/auth/sesiones/{id}": {
+      "delete": {
+        "description": "Revoca la sesión indicada si pertenece al usuario; su token deja de funcionar en la siguiente petición. El personal con MFA debe enviar una prueba step-up (`X-MFA-Proof`).",
+        "operationId": "cerrarSesion",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Identificador de la sesión a cerrar.",
+            "schema": {
+              "format": "uuid",
+              "example": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-MFA-Proof",
+            "in": "header",
+            "description": "Prueba MFA de un solo uso para la acción SESION_REVOCAR. Obligatoria para personal con MFA.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Sesión cerrada."
+          },
+          "400": {
+            "description": "El identificador de sesión no es un UUID válido."
+          },
+          "401": {
+            "description": "Token JWT ausente, inválido, expirado o de una sesión cerrada."
+          },
+          "403": {
+            "description": "Sin privilegios, o falta/es inválida la prueba MFA (code MFA_REQUIRED)."
+          },
+          "404": {
+            "description": "La sesión no existe, ya está cerrada o es de otro usuario."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cerrar una sesión propia",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "description": "Revoca la sesión del token enviado; el token deja de ser válido aunque no haya expirado.",
+        "operationId": "logout",
+        "parameters": [],
+        "responses": {
+          "204": {
+            "description": "Sesión cerrada."
+          },
+          "401": {
+            "description": "Token JWT ausente, inválido, expirado o de una sesión cerrada."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Cerrar la sesión actual",
+        "tags": [
+          "Auth"
+        ]
+      }
+    },
     "/auth/mfa/estado": {
       "get": {
         "operationId": "mfaEstado",
@@ -2455,6 +2611,64 @@
           }
         ],
         "summary": "Regenerar credencial QR",
+        "tags": [
+          "Usuarios"
+        ]
+      }
+    },
+    "/usuarios/{id}/sesiones": {
+      "delete": {
+        "description": "Revoca todas las sesiones vigentes del usuario indicado (p. ej. ante sospecha de robo de cuenta) y lo registra en auditoría. Requiere prueba step-up MFA.",
+        "operationId": "revocarSesionesUsuario",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Identificador único UUID v4 del usuario en `public.usuarios`.",
+            "schema": {
+              "format": "uuid",
+              "example": "550e8400-e29b-41d4-a716-446655440000",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-MFA-Proof",
+            "in": "header",
+            "description": "Prueba MFA de un solo uso para la acción USUARIO_SESIONES_REVOCAR. Obligatoria para personal con MFA.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sesiones cerradas.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SesionesRevocadasResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesión no válida o expirada."
+          },
+          "403": {
+            "description": "Solo un administrador puede cerrar sesiones de otros usuarios.\n\nSin privilegios, o falta/es inválida la prueba MFA (code MFA_REQUIRED)."
+          },
+          "404": {
+            "description": "Usuario no encontrado."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Forzar cierre de todas las sesiones de un usuario",
         "tags": [
           "Usuarios"
         ]
@@ -4670,6 +4884,77 @@
           "nuevaPassword"
         ]
       },
+      "SesionActivaDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identificador de la sesión; se usa para cerrarla de forma remota.",
+            "example": "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+          },
+          "dispositivo": {
+            "type": "string",
+            "nullable": true,
+            "description": "Navegador y sistema operativo en forma legible.",
+            "example": "Chrome en Windows"
+          },
+          "userAgent": {
+            "type": "string",
+            "nullable": true,
+            "description": "User-Agent original del cliente.",
+            "example": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
+          },
+          "ip": {
+            "type": "string",
+            "nullable": true,
+            "description": "Dirección IP desde la que se inició la sesión.",
+            "example": "192.168.1.10"
+          },
+          "creadaEn": {
+            "type": "string",
+            "description": "Fecha y hora de inicio de la sesión (ISO 8601).",
+            "example": "2026-12-08T15:30:00.000Z"
+          },
+          "ultimaActividadEn": {
+            "type": "string",
+            "description": "Última petición autenticada de la sesión (ISO 8601, precisión de un minuto).",
+            "example": "2026-12-08T16:05:00.000Z"
+          },
+          "expiraEn": {
+            "type": "string",
+            "description": "Fecha y hora en que expira el token de la sesión (ISO 8601).",
+            "example": "2026-12-08T23:30:00.000Z"
+          },
+          "actual": {
+            "type": "boolean",
+            "description": "Indica si es la sesión del token con el que se hace la consulta.",
+            "example": true
+          }
+        },
+        "required": [
+          "id",
+          "dispositivo",
+          "userAgent",
+          "ip",
+          "creadaEn",
+          "ultimaActividadEn",
+          "expiraEn",
+          "actual"
+        ]
+      },
+      "SesionesRevocadasResponseDto": {
+        "type": "object",
+        "properties": {
+          "revocadas": {
+            "type": "number",
+            "description": "Número de sesiones cerradas por la operación.",
+            "example": 2
+          }
+        },
+        "required": [
+          "revocadas"
+        ]
+      },
       "MfaEstadoResponseDto": {
         "type": "object",
         "properties": {
@@ -4849,7 +5134,9 @@
               "PERSONAL_EDITAR",
               "PERSONAL_BAJA",
               "MFA_RESET_USUARIO",
-              "MFA_CODIGOS_RESPALDO"
+              "MFA_CODIGOS_RESPALDO",
+              "SESION_REVOCAR",
+              "USUARIO_SESIONES_REVOCAR"
             ]
           },
           "recursoId": {

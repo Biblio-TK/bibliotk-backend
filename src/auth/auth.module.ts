@@ -15,6 +15,8 @@ import { MfaController } from './mfa/mfa.controller';
 import { MfaRepository } from './mfa/mfa.repository';
 import { MfaService } from './mfa/mfa.service';
 import { PasswordResetRepository } from './password-reset.repository';
+import { SesionesRepository } from './sesiones.repository';
+import { SesionesService } from './sesiones.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 
 @Global()
@@ -42,6 +44,8 @@ import { JwtStrategy } from './strategies/jwt.strategy';
   providers: [
     AuthService,
     PasswordResetRepository,
+    SesionesRepository,
+    SesionesService,
     JwtStrategy,
     JwtAuthGuard,
     RolesGuard,
@@ -57,6 +61,7 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     JwtModule,
     MfaService,
     MfaGuard,
+    SesionesService,
   ],
 })
 export class AuthModule {}

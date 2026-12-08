@@ -38,6 +38,7 @@ import { Public } from '../../auth/decorators/public.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { MfaGuard } from '../../auth/mfa/guards/mfa.guard';
 import { RequireMfa } from '../../auth/mfa/decorators/require-mfa.decorator';
+import { SesionesRevocadasResponseDto } from '../../auth/dto/sesion.dto';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
 import { extraerMetadatosForenses } from '../auditoria/utils/contexto-auditoria.util';
 import { MiCredencialDigitalResponseDto } from '../circulacion/dto/expediente-lector-credencial-response.dto';
@@ -660,6 +661,47 @@ export class UsuariosController {
     @Req() req?: Request,
   ): Promise<UsuarioPublicoDto> {
     return this.usuariosService.darDeBaja(
+      params.id,
+      actor,
+      extraerMetadatosForenses(req),
+    );
+  }
+
+  /**
+   * Cierra todas las sesiones activas de un usuario (exclusivo ADMIN).
+   */
+  @Delete(':id/sesiones')
+  @RequireMfa('USUARIO_SESIONES_REVOCAR')
+  @UseGuards(MfaGuard)
+  @Roles('ADMIN')
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    operationId: 'revocarSesionesUsuario',
+    summary: 'Forzar cierre de todas las sesiones de un usuario',
+    description:
+      'Revoca todas las sesiones vigentes del usuario indicado (p. ej. ante sospecha de robo de cuenta) y lo registra en auditoría. Requiere prueba step-up MFA.',
+  })
+  @ApiOkResponse({
+    description: 'Sesiones cerradas.',
+    type: SesionesRevocadasResponseDto,
+  })
+  @ApiUnauthorizedResponse({
+    description: 'Sesión no válida o expirada.',
+  })
+  @ApiForbiddenResponse({
+    description:
+      'Solo un administrador puede cerrar sesiones de otros usuarios.',
+  })
+  @ApiNotFoundResponse({
+    description: 'Usuario no encontrado.',
+  })
+  async revocarSesionesUsuario(
+    @Param() params: UsuarioIdParamDto,
+    @CurrentUser() actor: AuthenticatedUser,
+    @Req() req?: Request,
+  ): Promise<SesionesRevocadasResponseDto> {
+    return this.usuariosService.revocarSesionesUsuario(
       params.id,
       actor,
       extraerMetadatosForenses(req),

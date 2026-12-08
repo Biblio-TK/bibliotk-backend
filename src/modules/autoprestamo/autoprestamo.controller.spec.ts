@@ -9,6 +9,7 @@ import type { App } from 'supertest/types';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import type { JwtPayload } from '../../auth/interfaces/jwt-payload.interface';
+import { SesionesService } from '../../auth/sesiones.service';
 import { JwtStrategy } from '../../auth/strategies/jwt.strategy';
 import type { RolUsuario } from '../../database/schema/usuarios.schema';
 import { UsersRepository } from '../../users/users.repository';
@@ -153,6 +154,10 @@ describe('AutoprestamoController (HTTP, JWT, RBAC)', () => {
       controllers: [AutoprestamoController],
       providers: [
         JwtStrategy,
+        {
+          provide: SesionesService,
+          useValue: { validar: jest.fn().mockResolvedValue('sesion-test') },
+        },
         { provide: APP_GUARD, useClass: JwtAuthGuard },
         { provide: APP_GUARD, useClass: RolesGuard },
         { provide: AutoprestamoService, useValue: service },

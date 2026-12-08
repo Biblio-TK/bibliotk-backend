@@ -7,6 +7,7 @@ import {
 import { Test, type TestingModule } from '@nestjs/testing';
 import * as bcrypt from 'bcrypt';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
+import { SesionesService } from '../../auth/sesiones.service';
 import {
   DEFAULT_USER_AVATAR_PLACEHOLDER,
   type CredencialQrRecord,
@@ -98,7 +99,13 @@ describe('UsuariosService', () => {
     updatedAt: new Date('2026-11-02T12:00:00.000Z'),
   };
 
+  let sesionesService: { revocarTodasDeUsuario: jest.Mock };
+
   beforeEach(async () => {
+    sesionesService = {
+      revocarTodasDeUsuario: jest.fn().mockResolvedValue(1),
+    };
+
     recaptchaService = {
       verifyToken: jest.fn().mockResolvedValue(undefined),
     };
@@ -140,6 +147,10 @@ describe('UsuariosService', () => {
         {
           provide: RecaptchaService,
           useValue: recaptchaService,
+        },
+        {
+          provide: SesionesService,
+          useValue: sesionesService,
         },
         {
           provide: CirculacionService,
@@ -332,6 +343,34 @@ describe('UsuariosService', () => {
       expect(txArgs.qrTokenHash).toMatch(/^[a-f0-9]{64}$/);
       expect(result.usuario.estado).toBe('ACTIVO');
       expect(result.credencialQr?.estaActiva).toBe(true);
+      expect(sesionesService.revocarTodasDeUsuario).not.toHaveBeenCalled();
+    });
+
+    it('revoca todas las sesiones del usuario al suspenderlo o rechazarlo', async () => {
+      repository.findById.mockResolvedValueOnce({
+        ...mockLectorPendiente,
+        estado: 'ACTIVO',
+      });
+      repository.dictaminarEnTransaccion.mockResolvedValue({
+        usuario: { ...mockLectorPendiente, estado: 'SUSPENDIDO' },
+        credencialQr: null,
+      });
+
+      await service.dictaminarUsuario(
+        mockLectorPendiente.id,
+        { nuevoEstado: 'SUSPENDIDO', motivoRechazoOSuspension: 'Adeudo.' },
+        mockActorAdmin,
+        { direccionIp: '10.0.0.5', userAgent: 'AdminPanel/1.0' },
+      );
+
+      expect(sesionesService.revocarTodasDeUsuario).toHaveBeenCalledWith(
+        mockLectorPendiente.id,
+        {
+          actor: { id: mockActorAdmin.id, rol: 'ADMIN' },
+          motivo: 'la cuenta pasó a estado SUSPENDIDO.',
+          meta: { ip: '10.0.0.5', userAgent: 'AdminPanel/1.0' },
+        },
+      );
     });
 
     it('debe lanzar BadRequestException si se rechaza o suspende sin motivoRechazoOSuspension', async () => {
@@ -631,6 +670,79 @@ describe('UsuariosService', () => {
       await expect(
         service.darDeBajaPersonal(mockAdmin.id, actorAdmin),
       ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('revoca las sesiones del personal al suspenderlo, pero no al cambiarle el rol', async () => {
+      repository.findById.mockResolvedValueOnce(mockPersonalBiblio);
+      repository.actualizarPersonalEnTransaccion.mockResolvedValueOnce({
+        ...mockPersonalBiblio,
+        rol: 'ADMIN',
+      });
+      await service.actualizarPersonal(
+        mockPersonalBiblio.id,
+        { rol: 'ADMIN' },
+        actorAdmin,
+      );
+      expect(sesionesService.revocarTodasDeUsuario).not.toHaveBeenCalled();
+
+      repository.findById.mockResolvedValueOnce(mockPersonalBiblio);
+      repository.actualizarPersonalEnTransaccion.mockResolvedValueOnce({
+        ...mockPersonalBiblio,
+        estado: 'SUSPENDIDO',
+      });
+      await service.actualizarPersonal(
+        mockPersonalBiblio.id,
+        { estado: 'SUSPENDIDO', motivoRechazoOSuspension: 'Revisión.' },
+        actorAdmin,
+      );
+      expect(sesionesService.revocarTodasDeUsuario).toHaveBeenCalledWith(
+        mockPersonalBiblio.id,
+        expect.objectContaining({
+          motivo: 'la cuenta pasó a estado SUSPENDIDO.',
+        }),
+      );
+    });
+
+    it('revoca las sesiones del personal dado de baja', async () => {
+      repository.findById.mockResolvedValueOnce(mockPersonalBiblio);
+      repository.bajaPersonalEnTransaccion.mockResolvedValueOnce({
+        ...mockPersonalBiblio,
+        estado: 'INACTIVO',
+      });
+
+      await service.darDeBajaPersonal(mockPersonalBiblio.id, actorAdmin);
+
+      expect(sesionesService.revocarTodasDeUsuario).toHaveBeenCalledWith(
+        mockPersonalBiblio.id,
+        expect.objectContaining({
+          motivo: 'la cuenta pasó a estado INACTIVO.',
+        }),
+      );
+    });
+
+    it('revocarSesionesUsuario cierra todas las sesiones y devuelve cuántas', async () => {
+      repository.findById.mockResolvedValueOnce(mockPersonalBiblio);
+      sesionesService.revocarTodasDeUsuario.mockResolvedValueOnce(3);
+
+      await expect(
+        service.revocarSesionesUsuario(mockPersonalBiblio.id, actorAdmin),
+      ).resolves.toEqual({ revocadas: 3 });
+      expect(sesionesService.revocarTodasDeUsuario).toHaveBeenCalledWith(
+        mockPersonalBiblio.id,
+        expect.objectContaining({
+          actor: { id: actorAdmin.id, rol: 'ADMIN' },
+          motivo: 'cierre forzado por un administrador.',
+        }),
+      );
+    });
+
+    it('revocarSesionesUsuario responde 404 si el usuario no existe', async () => {
+      repository.findById.mockResolvedValueOnce(undefined);
+
+      await expect(
+        service.revocarSesionesUsuario(mockPersonalBiblio.id, actorAdmin),
+      ).rejects.toThrow(NotFoundException);
+      expect(sesionesService.revocarTodasDeUsuario).not.toHaveBeenCalled();
     });
   });
 
