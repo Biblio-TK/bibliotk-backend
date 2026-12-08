@@ -6,6 +6,12 @@ export const envSchema = z
       .enum(['development', 'production', 'test'])
       .default('development'),
     PORT: z.coerce.number().int().positive().default(3000),
+    /**
+     * Formato de los logs de Nest: `json` (una línea JSON por evento, para
+     * `docker compose logs backend | jq`) o `pretty` (texto con colores).
+     * Si no se define: `json` en producción y `pretty` en los demás entornos.
+     */
+    LOG_FORMAT: z.enum(['json', 'pretty']).optional(),
     DATABASE_URL: z.string().url(),
     JWT_SECRET: z.string().min(16),
     JWT_EXPIRES_IN: z.string().default('8h'),
