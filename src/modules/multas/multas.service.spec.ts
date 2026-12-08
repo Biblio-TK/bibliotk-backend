@@ -598,4 +598,116 @@ describe('MultasService', () => {
     expect(condonarMultaEnTransaccionMock).not.toHaveBeenCalled();
     expect(actualizarConfiguracionEnTransaccionMock).not.toHaveBeenCalled();
   });
+
+  describe('validar topes máximos de configuración global (issue #79)', () => {
+    const adminContext = {
+      usuarioId: '770e8400-e29b-41d4-a716-446655440099',
+      rolEnMomento: 'ADMIN' as const,
+    };
+
+    const mockParametroPorClave = (clave: string, valorActual: string) => ({
+      clave,
+      valor: valorActual,
+      tipoDato: 'NUMBER',
+      descripcion: `Parámetro ${clave}`,
+      actualizadoPorId: null,
+      updatedAt: new Date('2026-12-07T10:00:00.000Z'),
+    });
+
+    it('DIAS_PRESTAMO_DEFAULT: acepta 1 y 31; rechaza 0, 32 y decimales', async () => {
+      for (const valido of ['1', '31']) {
+        const base = mockParametroPorClave('DIAS_PRESTAMO_DEFAULT', '14');
+        obtenerParametroConfiguracionMock.mockResolvedValueOnce(base);
+        actualizarConfiguracionEnTransaccionMock.mockResolvedValueOnce({
+          ...base,
+          valor: valido,
+          actualizadoPorId: adminContext.usuarioId,
+        });
+
+        const res = await service.actualizarConfiguracion(
+          'DIAS_PRESTAMO_DEFAULT',
+          { valor: valido },
+          adminContext,
+        );
+        expect(res.valor).toBe(valido);
+      }
+
+      for (const invalido of ['0', '32', '14.5', '-5']) {
+        obtenerParametroConfiguracionMock.mockResolvedValueOnce(
+          mockParametroPorClave('DIAS_PRESTAMO_DEFAULT', '14'),
+        );
+
+        await expect(
+          service.actualizarConfiguracion(
+            'DIAS_PRESTAMO_DEFAULT',
+            { valor: invalido },
+            adminContext,
+          ),
+        ).rejects.toThrow(
+          'DIAS_PRESTAMO_DEFAULT debe ser un entero entre 1 y 31.',
+        );
+      }
+    });
+
+    it('MONTO_MULTA_DIARIA: acepta 0 y 100 (hasta 2 decimales); rechaza 100.01, 100.001 y negativos', async () => {
+      for (const valido of ['0', '15.50', '100', '100.00']) {
+        const base = mockParametroPorClave('MONTO_MULTA_DIARIA', '15.00');
+        obtenerParametroConfiguracionMock.mockResolvedValueOnce(base);
+        actualizarConfiguracionEnTransaccionMock.mockResolvedValueOnce({
+          ...base,
+          valor: valido,
+          actualizadoPorId: adminContext.usuarioId,
+        });
+
+        const res = await service.actualizarConfiguracion(
+          'MONTO_MULTA_DIARIA',
+          { valor: valido },
+          adminContext,
+        );
+        expect(res.valor).toBe(valido);
+      }
+
+      for (const invalido of ['100.01', '100.001', '50.123', '-1']) {
+        obtenerParametroConfiguracionMock.mockResolvedValueOnce(
+          mockParametroPorClave('MONTO_MULTA_DIARIA', '15.00'),
+        );
+
+        await expect(
+          service.actualizarConfiguracion(
+            'MONTO_MULTA_DIARIA',
+            { valor: invalido },
+            adminContext,
+          ),
+        ).rejects.toThrow(BadRequestException);
+      }
+    });
+
+    it('MAX_LIBROS_DEFAULT y MAX_RENOVACIONES: aceptan enteros >= 0 y rechazan decimales o negativos', async () => {
+      for (const clave of ['MAX_LIBROS_DEFAULT', 'MAX_RENOVACIONES']) {
+        const base = mockParametroPorClave(clave, '1');
+        obtenerParametroConfiguracionMock.mockResolvedValueOnce(base);
+        actualizarConfiguracionEnTransaccionMock.mockResolvedValueOnce({
+          ...base,
+          valor: '2',
+          actualizadoPorId: adminContext.usuarioId,
+        });
+
+        const res = await service.actualizarConfiguracion(
+          clave,
+          { valor: '2' },
+          adminContext,
+        );
+        expect(res.valor).toBe('2');
+
+        obtenerParametroConfiguracionMock.mockResolvedValueOnce(base);
+        await expect(
+          service.actualizarConfiguracion(
+            clave,
+            { valor: '1.5' },
+            adminContext,
+          ),
+        ).rejects.toThrow(BadRequestException);
+      }
+    });
+  });
 });

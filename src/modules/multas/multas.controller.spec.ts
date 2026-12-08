@@ -130,15 +130,24 @@ describe('MultasController (Anti-spoofing de operador)', () => {
         gestionadaPorId: usuarioBibliotecario.id,
       }),
     );
-    actualizarConfiguracionEnTransaccionMock = jest.fn(() =>
-      Promise.resolve({
-        clave: 'MONTO_MULTA_DIARIA',
-        valor: '20.00',
-        tipoDato: 'NUMBER',
-        descripcion: 'Tarifa diaria',
-        actualizadoPorId: usuarioAdmin.id,
-        updatedAt: new Date('2026-11-17T10:00:00.000Z'),
-      }),
+    actualizarConfiguracionEnTransaccionMock = jest.fn(
+      (input: {
+        parametroAnterior: {
+          clave: string;
+          tipoDato: string;
+          descripcion: string;
+        };
+        nuevoValor: string;
+        actualizadoPorId: string;
+      }) =>
+        Promise.resolve({
+          clave: input.parametroAnterior.clave,
+          valor: input.nuevoValor,
+          tipoDato: input.parametroAnterior.tipoDato,
+          descripcion: input.parametroAnterior.descripcion,
+          actualizadoPorId: input.actualizadoPorId,
+          updatedAt: new Date('2026-11-17T10:00:00.000Z'),
+        }),
     );
 
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -162,12 +171,12 @@ describe('MultasController (Anti-spoofing de operador)', () => {
         {
           provide: MultasRepository,
           useValue: {
-            obtenerParametroConfiguracion: jest.fn(() =>
+            obtenerParametroConfiguracion: jest.fn((clave: string) =>
               Promise.resolve({
-                clave: 'MONTO_MULTA_DIARIA',
-                valor: '15.00',
+                clave,
+                valor: clave === 'DIAS_PRESTAMO_DEFAULT' ? '14' : '15.00',
                 tipoDato: 'NUMBER',
-                descripcion: 'Tarifa diaria',
+                descripcion: `Parámetro ${clave}`,
                 actualizadoPorId: null,
                 updatedAt: new Date('2026-11-17T10:00:00.000Z'),
               }),
@@ -355,5 +364,46 @@ describe('MultasController (Anti-spoofing de operador)', () => {
         rolOperador: 'ADMIN',
       }),
     );
+  });
+
+  it('debe validar vía HTTP los límites de DIAS_PRESTAMO_DEFAULT (1-31) y MONTO_MULTA_DIARIA (0-100)', async () => {
+    const server = app.getHttpServer();
+    const tokenAdmin = crearToken(usuarioAdmin);
+
+    await request(server)
+      .patch('/multas/configuracion/DIAS_PRESTAMO_DEFAULT')
+      .set('Authorization', `Bearer ${tokenAdmin}`)
+      .send({ valor: '31' })
+      .expect(200);
+
+    await request(server)
+      .patch('/multas/configuracion/DIAS_PRESTAMO_DEFAULT')
+      .set('Authorization', `Bearer ${tokenAdmin}`)
+      .send({ valor: '32' })
+      .expect(400);
+
+    await request(server)
+      .patch('/multas/configuracion/DIAS_PRESTAMO_DEFAULT')
+      .set('Authorization', `Bearer ${tokenAdmin}`)
+      .send({ valor: '0' })
+      .expect(400);
+
+    await request(server)
+      .patch('/multas/configuracion/MONTO_MULTA_DIARIA')
+      .set('Authorization', `Bearer ${tokenAdmin}`)
+      .send({ valor: '100' })
+      .expect(200);
+
+    await request(server)
+      .patch('/multas/configuracion/MONTO_MULTA_DIARIA')
+      .set('Authorization', `Bearer ${tokenAdmin}`)
+      .send({ valor: '100.01' })
+      .expect(400);
+
+    await request(server)
+      .patch('/multas/configuracion/MONTO_MULTA_DIARIA')
+      .set('Authorization', `Bearer ${tokenAdmin}`)
+      .send({ valor: '100.001' })
+      .expect(400);
   });
 });
