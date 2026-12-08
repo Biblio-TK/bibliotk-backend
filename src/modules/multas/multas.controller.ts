@@ -293,14 +293,15 @@ export class MultasController {
     operationId: 'actualizarConfiguracionMultas',
     summary: 'Actualizar parámetro de configuración',
     description:
-      'Modifica el valor de un parámetro operativo (como la tarifa diaria de multa) y guarda el cambio en auditoría.',
+      'Modifica el valor de un parámetro operativo (DIAS_PRESTAMO_DEFAULT: entero 1-31; MONTO_MULTA_DIARIA: 0-100 con máximo 2 decimales; MAX_LIBROS_DEFAULT y MAX_RENOVACIONES: enteros >= 0) y guarda el cambio en auditoría.',
   })
   @ApiOkResponse({
     description: 'Parámetro actualizado.',
     type: ParametroConfiguracionDto,
   })
   @ApiBadRequestResponse({
-    description: 'Clave no permitida o valor con formato inválido.',
+    description:
+      'Clave no permitida, formato inválido o valor fuera de los topes máximos operativos.',
   })
   @ApiUnauthorizedResponse({
     description: 'Token inválido o expirado.',

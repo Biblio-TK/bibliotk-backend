@@ -18,7 +18,9 @@ import type {
 import type { ContextoAuditoriaRequest } from '../auditoria/interfaces/auditoria.interface';
 import {
   CLAVES_CONFIGURACION_PERMITIDAS,
+  LIMITES_CONFIGURACION,
   type ActualizarConfiguracionDto,
+  type ClaveConfiguracionPermitida,
   type ParametroConfiguracionDto,
 } from './dto/actualizar-configuracion.dto';
 import type { CondonarMultaDto } from './dto/condonar-multa.dto';
@@ -382,11 +384,7 @@ export class MultasService implements OnApplicationBootstrap {
   ): Promise<ParametroConfiguracionDto> {
     const claveNormalizada = clave.trim().toUpperCase();
 
-    if (
-      !(CLAVES_CONFIGURACION_PERMITIDAS as readonly string[]).includes(
-        claveNormalizada,
-      )
-    ) {
+    if (!this.esClaveConfiguracionPermitida(claveNormalizada)) {
       throw new BadRequestException(
         `La clave '${claveNormalizada}' no está permitida. Solo se pueden modificar parámetros de reglas de negocio de la biblioteca.`,
       );
@@ -483,17 +481,54 @@ export class MultasService implements OnApplicationBootstrap {
     }
   }
 
-  private validarValorSegunTipoDato(
+  private esClaveConfiguracionPermitida(
     clave: string,
+  ): clave is ClaveConfiguracionPermitida {
+    return (CLAVES_CONFIGURACION_PERMITIDAS as readonly string[]).includes(
+      clave,
+    );
+  }
+
+  private validarValorSegunTipoDato(
+    clave: ClaveConfiguracionPermitida,
     valor: string,
     tipoDato: TipoDatoConfiguracion,
   ): void {
     switch (tipoDato) {
       case 'NUMBER': {
-        const parsed = Number(valor);
-        if (!Number.isFinite(parsed) || parsed < 0) {
+        const limite = LIMITES_CONFIGURACION[clave];
+        const valorLimpio = valor.trim();
+        const parsed = Number(valorLimpio);
+
+        if (limite.entero) {
+          if (
+            !/^\d+$/.test(valorLimpio) ||
+            !Number.isSafeInteger(parsed) ||
+            parsed < limite.min ||
+            (limite.max !== null && parsed > limite.max)
+          ) {
+            throw new BadRequestException(
+              limite.max !== null
+                ? `${clave} debe ser un entero entre ${limite.min} y ${limite.max}.`
+                : `${clave} debe ser un entero mayor o igual a ${limite.min}.`,
+            );
+          }
+          break;
+        }
+
+        const patronDecimal = new RegExp(
+          `^\\d+(?:\\.\\d{1,${limite.maxDecimales}})?$`,
+        );
+        if (
+          !patronDecimal.test(valorLimpio) ||
+          !Number.isFinite(parsed) ||
+          parsed < limite.min ||
+          (limite.max !== null && parsed > limite.max)
+        ) {
           throw new BadRequestException(
-            `El parámetro '${clave}' requiere un valor numérico válido mayor o igual a 0 (tipo_dato: NUMBER).`,
+            limite.max !== null
+              ? `${clave} debe ser un monto entre ${limite.min} y ${limite.max} con máximo ${limite.maxDecimales} decimales.`
+              : `${clave} debe ser un valor numérico mayor o igual a ${limite.min}.`,
           );
         }
         break;

@@ -12,6 +12,50 @@ export const CLAVES_CONFIGURACION_PERMITIDAS = [
 export type ClaveConfiguracionPermitida =
   (typeof CLAVES_CONFIGURACION_PERMITIDAS)[number];
 
+export interface LimiteParametroConfiguracion {
+  min: number;
+  max: number | null;
+  entero: boolean;
+  maxDecimales: number;
+  etiqueta: string;
+}
+
+/**
+ * Topes operativos permitidos por clave para los parámetros globales en `configuracion_sistema`.
+ */
+export const LIMITES_CONFIGURACION: Readonly<
+  Record<ClaveConfiguracionPermitida, LimiteParametroConfiguracion>
+> = {
+  DIAS_PRESTAMO_DEFAULT: {
+    min: 1,
+    max: 31,
+    entero: true,
+    maxDecimales: 0,
+    etiqueta: 'días de préstamo',
+  },
+  MONTO_MULTA_DIARIA: {
+    min: 0,
+    max: 100,
+    entero: false,
+    maxDecimales: 2,
+    etiqueta: 'pesos MXN',
+  },
+  MAX_LIBROS_DEFAULT: {
+    min: 0,
+    max: null,
+    entero: true,
+    maxDecimales: 0,
+    etiqueta: 'libros',
+  },
+  MAX_RENOVACIONES: {
+    min: 0,
+    max: null,
+    entero: true,
+    maxDecimales: 0,
+    etiqueta: 'renovaciones',
+  },
+};
+
 export class ClaveConfiguracionParamDto {
   /**
    * Clave del parámetro a modificar.
