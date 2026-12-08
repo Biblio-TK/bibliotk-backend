@@ -93,6 +93,11 @@ export class StorageService {
 
     await this.ensureBucketExists(bucket);
 
+    const cacheControl =
+      folder === 'portadas'
+        ? 'public, max-age=604800'
+        : 'private, max-age=3600';
+
     try {
       await this.s3Client.send(
         new PutObjectCommand({
@@ -101,7 +106,7 @@ export class StorageService {
           Body: file.buffer,
           ContentType: file.mimetype,
           ContentLength: file.buffer.length,
-          CacheControl: 'public, max-age=604800',
+          CacheControl: cacheControl,
         }),
       );
     } catch (error: unknown) {

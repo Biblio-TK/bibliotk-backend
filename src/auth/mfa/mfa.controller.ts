@@ -25,10 +25,9 @@ import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { AuthService, type RequestMetadata } from '../auth.service';
 import { CurrentUser } from '../decorators/current-user.decorator';
+import { Public } from '../decorators/public.decorator';
 import { Roles } from '../decorators/roles.decorator';
 import { LoginResponseDto } from '../dto/login-response.dto';
-import { JwtAuthGuard } from '../guards/jwt-auth.guard';
-import { RolesGuard } from '../guards/roles.guard';
 import type { AuthenticatedUser } from '../interfaces/jwt-payload.interface';
 import { MfaScopes } from './decorators/mfa-scopes.decorator';
 import { RequireMfa } from './decorators/require-mfa.decorator';
@@ -60,7 +59,6 @@ export class MfaController {
    * Consulta el estado MFA del usuario autenticado.
    */
   @Get('estado')
-  @UseGuards(JwtAuthGuard)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @ApiOperation({
@@ -79,6 +77,7 @@ export class MfaController {
    * Inicia el enrolamiento TOTP: genera el secreto y el URI `otpauth://` para el QR.
    */
   @Post('setup')
+  @Public()
   @UseGuards(MfaTokenGuard)
   @MfaScopes('mfa_setup', 'access')
   @Throttle(THROTTLE)
@@ -101,6 +100,7 @@ export class MfaController {
    * Activa el MFA con el primer código TOTP, devuelve códigos de respaldo y un access token completo.
    */
   @Post('activate')
+  @Public()
   @UseGuards(MfaTokenGuard)
   @MfaScopes('mfa_setup', 'access')
   @Throttle(THROTTLE)
@@ -126,6 +126,7 @@ export class MfaController {
    * Completa el login verificando el segundo factor (TOTP o código de respaldo).
    */
   @Post('login')
+  @Public()
   @UseGuards(MfaTokenGuard)
   @MfaScopes('mfa_login')
   @Throttle(THROTTLE)
@@ -150,7 +151,6 @@ export class MfaController {
    * Verifica el segundo factor y emite una prueba de un solo uso para una acción delicada.
    */
   @Post('step-up')
-  @UseGuards(JwtAuthGuard)
   @Throttle(THROTTLE)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -178,7 +178,7 @@ export class MfaController {
    * Regenera los códigos de respaldo (invalida los anteriores). Requiere prueba MFA.
    */
   @Post('codigos-respaldo/regenerar')
-  @UseGuards(JwtAuthGuard, MfaGuard)
+  @UseGuards(MfaGuard)
   @RequireMfa('MFA_CODIGOS_RESPALDO')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -202,7 +202,7 @@ export class MfaController {
    * Reinicia el MFA de otro colaborador (recuperación). Solo ADMIN y con prueba MFA.
    */
   @Post('usuarios/:id/reset')
-  @UseGuards(JwtAuthGuard, RolesGuard, MfaGuard)
+  @UseGuards(MfaGuard)
   @Roles('ADMIN')
   @RequireMfa('MFA_RESET_USUARIO')
   @HttpCode(HttpStatus.OK)

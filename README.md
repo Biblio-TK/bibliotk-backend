@@ -87,6 +87,12 @@ Variables de entorno relevantes (ver [`.env.example`](.env.example)):
 
 Con Mailpit levantado desde `bibliotk-infra` (`make up-db`), los correos enviados quedan capturados en [http://localhost:8025](http://localhost:8025) sin realizar envíos reales.
 
+## Seguridad por Defecto, Autorización y Política de Archivos (`/uploads`)
+
+- **Seguro por defecto (`APP_GUARD`):** `ThrottlerGuard`, `JwtAuthGuard` y `RolesGuard` están registrados globalmente en [`AppModule`](src/app.module.ts). Cualquier endpoint nuevo sin decoradores exige autenticación JWT por defecto; únicamente los endpoints explícitamente anotados con [`@Public()`](src/auth/decorators/public.decorator.ts) son accesibles sin token (salud, login, recuperación de contraseña, endpoints de flujo MFA protegidos por `MfaTokenGuard`, catálogo público, solicitud de registro y `/uploads/:folder/:filename`).
+- **Validación por propietario:** los endpoints accesibles por `LECTOR` y personal (`ADMIN` / `BIBLIOTECARIO`) centralizan la regla *"un lector solo accede a sus propios recursos"* en [`assertPropietarioORPersonal`](src/auth/utils/assert-propietario.util.ts) (recomendaciones por lector, multas por usuario, detalle/renovación de préstamos, credencial digital y cancelación de solicitudes de autopréstamo). Adicionalmente, el lector dispone de `GET /catalogo/recomendaciones/mias`.
+- **Archivos bajo `GET /uploads/:folder/:filename` (`usuarios`, `documentos` y `portadas`):** se mantienen públicos para compatibilidad directa con etiquetas `<img>` del frontend y el proxy directo de Nginx hacia MinIO en producción, apoyados en nombres UUID v4 aleatorios no enumerables y sanitización de cabeceras (`X-Content-Type-Options: nosniff`, `Content-Security-Policy: default-src 'none'`). Para `usuarios` y `documentos` se emite `Cache-Control: private, max-age=3600` (evitando su almacenamiento en cachés compartidas o proxies públicos), mientras que `portadas` conserva `Cache-Control: public, max-age=604800`. Si en futuras iteraciones `documentos` almacena material con acceso restringido por usuario, esta ruta deberá migrarse a URLs firmadas temporales en S3/MinIO.
+
 ## Deployment
 
 When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.

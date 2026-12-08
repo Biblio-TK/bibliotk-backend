@@ -6,6 +6,7 @@ import {
   ValidationPipe,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { APP_GUARD } from '@nestjs/core';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { Test, type TestingModule } from '@nestjs/testing';
@@ -345,8 +346,8 @@ describe('UsuariosController', () => {
         providers: [
           UsuariosService,
           JwtStrategy,
-          JwtAuthGuard,
-          RolesGuard,
+          { provide: APP_GUARD, useClass: JwtAuthGuard },
+          { provide: APP_GUARD, useClass: RolesGuard },
           MfaGuard,
           {
             provide: MfaService,

@@ -109,10 +109,27 @@ describe('StorageService', () => {
       expect(result.size).toBe(buffer.length);
 
       const commands = sendMock.mock.calls.map((call) => call[0]);
-      expect(commands.some((cmd) => cmd instanceof PutObjectCommand)).toBe(
-        true,
+      const putCommand = commands.find(
+        (cmd): cmd is PutObjectCommand => cmd instanceof PutObjectCommand,
       );
+      expect(putCommand).toBeDefined();
+      expect(putCommand?.input.CacheControl).toBe('private, max-age=3600');
     }
+
+    sendMock.mockClear();
+    await service.uploadFile({
+      file: crearArchivoMock({
+        mimetype: 'image/png',
+        buffer: Buffer.from(PNG_HEADER),
+      }),
+      folder: 'portadas',
+      allowedMimeTypes: ALLOWED_IMAGE_MIME_TYPES,
+      maxSizeBytes: MAX_USER_PHOTO_SIZE_BYTES,
+    });
+    const portadaPut = sendMock.mock.calls
+      .map((call) => call[0])
+      .find((cmd): cmd is PutObjectCommand => cmd instanceof PutObjectCommand);
+    expect(portadaPut?.input.CacheControl).toBe('public, max-age=604800');
   });
 
   it('debe crear el bucket si HeadBucket responde 404 en la primera subida', async () => {

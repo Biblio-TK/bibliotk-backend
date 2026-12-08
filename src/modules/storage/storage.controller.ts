@@ -9,7 +9,6 @@ import {
   Res,
   StreamableFile,
   UploadedFile,
-  UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
@@ -28,9 +27,8 @@ import {
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
+import { Public } from '../../auth/decorators/public.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
-import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
 import {
   ObtenerArchivoParamsDto,
   UploadArchivoQueryDto,
@@ -55,6 +53,7 @@ export class StorageController {
    * Sirve un archivo almacenado en MinIO/S3 (fotografías, portadas o documentos digitales).
    */
   @Get('uploads/:folder/:filename')
+  @Public()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     operationId: 'obtenerArchivoSubido',
@@ -80,9 +79,14 @@ export class StorageController {
       params.filename,
     );
 
+    const cacheControl =
+      params.folder === 'portadas'
+        ? 'public, max-age=604800'
+        : 'private, max-age=3600';
+
     res.set({
       'Content-Type': stored.contentType,
-      'Cache-Control': 'public, max-age=604800',
+      'Cache-Control': cacheControl,
       'X-Content-Type-Options': 'nosniff',
       'Content-Security-Policy': "default-src 'none'",
       'Access-Control-Allow-Origin': '*',
@@ -99,7 +103,6 @@ export class StorageController {
    * Sube una imagen o documento digital (PDF/EPUB) al almacenamiento S3/MinIO (personal de biblioteca).
    */
   @Post('storage/upload')
-  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(...ROLES_PERSONAL_BIBLIOTECA)
   @UseInterceptors(
     FileInterceptor(

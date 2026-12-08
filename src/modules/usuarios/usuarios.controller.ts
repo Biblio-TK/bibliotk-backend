@@ -34,11 +34,10 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
+import { Public } from '../../auth/decorators/public.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { MfaGuard } from '../../auth/mfa/guards/mfa.guard';
 import { RequireMfa } from '../../auth/mfa/decorators/require-mfa.decorator';
-import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
 import { extraerMetadatosForenses } from '../auditoria/utils/contexto-auditoria.util';
 import { MiCredencialDigitalResponseDto } from '../circulacion/dto/expediente-lector-credencial-response.dto';
@@ -85,6 +84,7 @@ export class UsuariosController {
    * Registra una solicitud de inscripción para un nuevo lector.
    */
   @Post('solicitud')
+  @Public()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(HttpStatus.CREATED)
   @ApiOperation({
@@ -125,6 +125,7 @@ export class UsuariosController {
    * Sube la fotografía oficial del solicitante previo al registro de su solicitud de inscripción.
    */
   @Post('solicitud/foto')
+  @Public()
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @UseInterceptors(
     FileInterceptor(
@@ -180,7 +181,6 @@ export class UsuariosController {
    * Obtiene las métricas rápidas del padrón de alumnos.
    */
   @Get('kpis')
-  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(...ROLES_GESTION_PADRON)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -208,7 +208,6 @@ export class UsuariosController {
    * Obtiene el listado paginado de usuarios con filtros opcionales.
    */
   @Get()
-  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(...ROLES_GESTION_PADRON)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -238,7 +237,6 @@ export class UsuariosController {
    * Registra directamente a un alumno en el padrón y emite su credencial QR.
    */
   @Post()
-  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(...ROLES_GESTION_PADRON)
   @HttpCode(HttpStatus.CREATED)
   @ApiBearerAuth()
@@ -277,7 +275,6 @@ export class UsuariosController {
    * Lista las cuentas de personal administrativo y bibliotecario (exclusivo ADMIN).
    */
   @Get('personal')
-  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('ADMIN')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -309,7 +306,7 @@ export class UsuariosController {
    */
   @Post('personal')
   @RequireMfa('PERSONAL_CREAR')
-  @UseGuards(JwtAuthGuard, RolesGuard, MfaGuard)
+  @UseGuards(MfaGuard)
   @Roles('ADMIN')
   @HttpCode(HttpStatus.CREATED)
   @ApiBearerAuth()
@@ -352,7 +349,7 @@ export class UsuariosController {
    */
   @Patch('personal/:id')
   @RequireMfa('PERSONAL_EDITAR')
-  @UseGuards(JwtAuthGuard, RolesGuard, MfaGuard)
+  @UseGuards(MfaGuard)
   @Roles('ADMIN')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -402,7 +399,7 @@ export class UsuariosController {
    */
   @Delete('personal/:id')
   @RequireMfa('PERSONAL_BAJA')
-  @UseGuards(JwtAuthGuard, RolesGuard, MfaGuard)
+  @UseGuards(MfaGuard)
   @Roles('ADMIN')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -446,7 +443,7 @@ export class UsuariosController {
    */
   @Patch(':id/dictaminar')
   @RequireMfa('USUARIO_DICTAMINAR')
-  @UseGuards(JwtAuthGuard, RolesGuard, MfaGuard)
+  @UseGuards(MfaGuard)
   @Roles(...ROLES_GESTION_PADRON)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -490,7 +487,6 @@ export class UsuariosController {
    * Actualiza o reemplaza la fotografía oficial de un usuario existente (personal autorizado).
    */
   @Patch(':id/foto')
-  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(...ROLES_GESTION_PADRON)
   @UseInterceptors(
     FileInterceptor(
@@ -560,7 +556,6 @@ export class UsuariosController {
    * Actualiza los datos de un alumno sin permitir modificar su rol.
    */
   @Patch(':id')
-  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(...ROLES_GESTION_PADRON)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -602,7 +597,7 @@ export class UsuariosController {
    */
   @Post(':id/credencial/regenerar')
   @RequireMfa('USUARIO_CREDENCIAL_REGENERAR')
-  @UseGuards(JwtAuthGuard, RolesGuard, MfaGuard)
+  @UseGuards(MfaGuard)
   @Roles(...ROLES_GESTION_PADRON)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -639,7 +634,7 @@ export class UsuariosController {
    */
   @Delete(':id')
   @RequireMfa('USUARIO_BAJA')
-  @UseGuards(JwtAuthGuard, RolesGuard, MfaGuard)
+  @UseGuards(MfaGuard)
   @Roles(...ROLES_GESTION_PADRON)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -676,7 +671,6 @@ export class UsuariosController {
    * El identificador se toma del JWT, nunca de la URL.
    */
   @Get('mi-credencial')
-  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles('LECTOR', 'BIBLIOTECARIO', 'ADMIN')
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -709,7 +703,6 @@ export class UsuariosController {
    * Obtiene la credencial digital QR activa de un usuario.
    */
   @Get(':id/credencial')
-  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(...ROLES_TODOS_AUTENTICADOS)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
@@ -744,7 +737,6 @@ export class UsuariosController {
    * Valida un código QR escaneado y devuelve los datos del lector.
    */
   @Get('qr/:token')
-  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(...ROLES_GESTION_PADRON)
   @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()

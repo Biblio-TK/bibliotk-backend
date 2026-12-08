@@ -1357,9 +1357,57 @@
         ]
       }
     },
+    "/catalogo/recomendaciones/mias": {
+      "get": {
+        "description": "Atajo seguro que toma el identificador del usuario desde el token JWT para sugerir libros disponibles acordes a su historial de préstamos.",
+        "operationId": "obtenerMisRecomendaciones",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "description": "Cantidad máxima de recomendaciones a devolver (entre 1 y 12).",
+            "schema": {
+              "minimum": 1,
+              "maximum": 12,
+              "default": 6,
+              "example": 6,
+              "type": "number"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lista de recomendaciones para el usuario autenticado.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecomendacionPorLectorDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Token JWT ausente, inválido o expirado."
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Ver recomendaciones para el usuario autenticado",
+        "tags": [
+          "Catalogo"
+        ]
+      }
+    },
     "/catalogo/recomendaciones/lector/{usuarioId}": {
       "get": {
-        "description": "Sugiere libros disponibles que el lector aún no ha pedido, basándose en los autores y categorías de sus préstamos anteriores.",
+        "description": "Sugiere libros disponibles que el lector aún no ha pedido, basándose en los autores y categorías de sus préstamos anteriores. Un lector solo puede consultar sus propias recomendaciones.",
         "operationId": "obtenerRecomendacionesPorLector",
         "parameters": [
           {
@@ -1404,10 +1452,21 @@
           "400": {
             "description": "ID de lector o límite inválido."
           },
+          "401": {
+            "description": "Token JWT ausente, inválido o expirado."
+          },
+          "403": {
+            "description": "Un lector no puede consultar recomendaciones de otro usuario."
+          },
           "404": {
             "description": "Lector no encontrado."
           }
         },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "summary": "Ver recomendaciones para un lector",
         "tags": [
           "Catalogo"
@@ -6733,7 +6792,6 @@
             }
           },
           "motivoRecomendacion": {
-            "type": "string",
             "description": "Razón por la que se sugiere al lector ('MISMO_AUTOR', 'MISMA_CATEGORIA', 'AUTOR_Y_CATEGORIA', 'DESTACADO_CATALOGO').",
             "example": "AUTOR_Y_CATEGORIA",
             "enum": [
@@ -6741,7 +6799,8 @@
               "MISMA_CATEGORIA",
               "AUTOR_Y_CATEGORIA",
               "DESTACADO_CATALOGO"
-            ]
+            ],
+            "type": "string"
           }
         },
         "required": [

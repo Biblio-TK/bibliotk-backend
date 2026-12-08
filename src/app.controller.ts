@@ -6,6 +6,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { AppService } from './app.service';
+import { Public } from './auth/decorators/public.decorator';
 import { HealthCheckResponseDto } from './dto/health-response.dto';
 
 @ApiTags('Salud')
@@ -17,6 +18,7 @@ export class AppController {
    * Endpoint raíz de bienvenida de la API.
    */
   @Get()
+  @Public()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     operationId: 'getHello',
@@ -31,6 +33,7 @@ export class AppController {
    * Verifica que el servidor y la conexión a PostgreSQL estén disponibles.
    */
   @Get('health')
+  @Public()
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     operationId: 'checkHealth',

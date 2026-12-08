@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
+import { assertPropietarioORPersonal } from '../../auth/utils/assert-propietario.util';
 import {
   DEFAULT_BOOK_COVER_PLACEHOLDER,
   type EstadoEjemplar,
@@ -374,11 +375,11 @@ export class PrestamosService {
       );
     }
 
-    if (actor.rol === 'LECTOR' && row.prestamo.usuarioId !== actor.id) {
-      throw new ForbiddenException(
-        'No cuenta con permisos para renovar el préstamo de otro lector.',
-      );
-    }
+    assertPropietarioORPersonal(
+      actor,
+      row.prestamo.usuarioId,
+      'No cuenta con permisos para renovar el préstamo de otro lector.',
+    );
 
     if (row.prestamo.estado !== 'ACTIVO') {
       throw new ConflictException(
@@ -629,11 +630,11 @@ export class PrestamosService {
       );
     }
 
-    if (actor.rol === 'LECTOR' && row.prestamo.usuarioId !== actor.id) {
-      throw new ForbiddenException(
-        'No tiene permisos para consultar el detalle de un préstamo ajeno.',
-      );
-    }
+    assertPropietarioORPersonal(
+      actor,
+      row.prestamo.usuarioId,
+      'No tiene permisos para consultar el detalle de un préstamo ajeno.',
+    );
 
     return this.mapToPrestamoDetalladoDto(row, parametros.maxRenovaciones);
   }

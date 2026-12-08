@@ -7,7 +7,6 @@ import {
   Post,
   Query,
   Req,
-  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
@@ -21,8 +20,6 @@ import {
 import type { Request } from 'express';
 import { CurrentUser } from '../../auth/decorators/current-user.decorator';
 import { Roles } from '../../auth/decorators/roles.decorator';
-import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
-import { RolesGuard } from '../../auth/guards/roles.guard';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
 import { extraerMetadatosForenses } from '../auditoria/utils/contexto-auditoria.util';
 import { SyncBatchDto } from './dto/sync-batch.dto';
@@ -37,7 +34,6 @@ const ROLES_PERSONAL_BIBLIOTECA = ['ADMIN', 'BIBLIOTECARIO'] as const;
 
 @ApiTags('SyncOffline')
 @ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
 @Roles(...ROLES_PERSONAL_BIBLIOTECA)
 @Controller('sync')
 export class SyncOfflineController {

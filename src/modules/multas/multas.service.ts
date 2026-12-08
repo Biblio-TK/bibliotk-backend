@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
   InternalServerErrorException,
   Logger,
@@ -11,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { randomInt } from 'node:crypto';
+import { assertPropietarioORPersonal } from '../../auth/utils/assert-propietario.util';
 import type {
   ConfiguracionSistemaRecord,
   TipoDatoConfiguracion,
@@ -329,15 +329,15 @@ export class MultasService implements OnApplicationBootstrap {
     usuarioId: string,
     contexto?: ContextoAuditoriaRequest,
   ): Promise<ResumenAdeudosUsuarioDto> {
-    if (
-      contexto?.rolEnMomento === 'LECTOR' &&
-      contexto.usuarioId &&
-      contexto.usuarioId !== usuarioId
-    ) {
-      throw new ForbiddenException(
-        'Un lector únicamente puede consultar su propio estado de cuenta de multas.',
-      );
-    }
+    const actor =
+      contexto?.usuarioId && contexto?.rolEnMomento
+        ? { id: contexto.usuarioId, rol: contexto.rolEnMomento }
+        : undefined;
+    assertPropietarioORPersonal(
+      actor,
+      usuarioId,
+      'Un lector únicamente puede consultar su propio estado de cuenta de multas.',
+    );
 
     const existe = await this.multasRepository.existeUsuario(usuarioId);
     if (!existe) {
