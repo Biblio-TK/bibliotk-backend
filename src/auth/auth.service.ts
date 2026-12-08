@@ -30,6 +30,7 @@ import type { MfaVerificarDto } from './mfa/dto/mfa-codigo.dto';
 import { MfaService } from './mfa/mfa.service';
 import type { JwtPayload } from './interfaces/jwt-payload.interface';
 import { PasswordResetRepository } from './password-reset.repository';
+import { SesionesService } from './sesiones.service';
 
 export interface RequestMetadata {
   ip?: string;
@@ -54,6 +55,7 @@ export class AuthService {
     private readonly mfaService: MfaService,
     private readonly passwordResetRepository: PasswordResetRepository,
     private readonly mailService: MailService,
+    private readonly sesionesService: SesionesService,
   ) {}
 
   async login(
@@ -179,6 +181,15 @@ export class AuthService {
       ultimoAcceso: lastAccess,
     };
 
+    const expiresInSeconds = this.parseDurationToSeconds(
+      this.configService.get('JWT_EXPIRES_IN', { infer: true }),
+    );
+    const jti = await this.sesionesService.registrar(
+      user.id,
+      expiresInSeconds,
+      meta,
+    );
+
     const payload: JwtPayload = {
       sub: user.id,
       email: user.email,
@@ -186,12 +197,10 @@ export class AuthService {
       rol: user.rol,
       scope: 'access',
       amr,
+      jti,
     };
 
     const accessToken = await this.jwtService.signAsync(payload);
-    const expiresInSeconds = this.parseDurationToSeconds(
-      this.configService.get('JWT_EXPIRES_IN', { infer: true }),
-    );
 
     await this.logsRepository.create({
       usuarioId: user.id,
@@ -349,6 +358,13 @@ export class AuthService {
       );
       throw new BadRequestException(MENSAJE_TOKEN_INVALIDO);
     }
+
+    await this.sesionesService.revocarTodasDeUsuario(registro.usuario.id, {
+      actor: null,
+      rolUsuario: registro.usuario.rol,
+      motivo: 'contraseña restablecida mediante token de recuperación.',
+      meta,
+    });
 
     await this.logsRepository.create({
       usuarioId: registro.usuario.id,

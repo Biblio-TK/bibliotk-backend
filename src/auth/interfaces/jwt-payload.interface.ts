@@ -14,6 +14,7 @@ export interface JwtPayload {
   accion?: string;
   /** Recurso autorizado (solo `step_up`). */
   recursoId?: string;
+  /** Identificador del token; en `access` enlaza con `sesiones_usuario.jti`. */
   jti?: string;
   iat?: number;
   exp?: number;
@@ -24,4 +25,6 @@ export interface AuthenticatedUser {
   email: string;
   matriculaOIdentificador: string;
   rol: RolUsuario;
+  /** Sesión (`sesiones_usuario.id`) a la que pertenece el token actual. */
+  sesionId?: string;
 }

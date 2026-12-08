@@ -8,6 +8,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
 import type { Env } from '../../config/env.validation';
 import { UsersRepository } from '../../users/users.repository';
+import { SesionesService } from '../sesiones.service';
 import type {
   AuthenticatedUser,
   JwtPayload,
@@ -18,6 +19,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   constructor(
     configService: ConfigService<Env, true>,
     private readonly usersRepository: UsersRepository,
+    private readonly sesionesService: SesionesService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -59,11 +61,16 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       }
     }
 
+    // Tokens emitidos antes de la multisesión (sin `jti`) se rechazan: el
+    // usuario vuelve a iniciar sesión una vez tras el despliegue.
+    const sesionId = await this.sesionesService.validar(payload.jti, user.id);
+
     return {
       id: user.id,
       email: user.email,
       matriculaOIdentificador: user.matriculaOIdentificador,
       rol: user.rol,
+      sesionId,
     };
   }
 }

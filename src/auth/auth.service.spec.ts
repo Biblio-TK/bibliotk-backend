@@ -15,6 +15,7 @@ import { UsersRepository } from '../users/users.repository';
 import { MfaService } from './mfa/mfa.service';
 import { AuthService } from './auth.service';
 import { PasswordResetRepository } from './password-reset.repository';
+import { SesionesService } from './sesiones.service';
 
 describe('AuthService', () => {
   let service: AuthService;
@@ -65,6 +66,10 @@ describe('AuthService', () => {
   };
 
   let mfaService: { resolverDesafioLogin: jest.Mock };
+  let sesionesService: jest.Mocked<
+    Pick<SesionesService, 'registrar' | 'revocarTodasDeUsuario'>
+  >;
+  const JTI_SESION = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
   beforeEach(async () => {
     usersRepository = {
@@ -106,6 +111,11 @@ describe('AuthService', () => {
       enviarRecuperacionPassword: jest.fn().mockResolvedValue(undefined),
     };
 
+    sesionesService = {
+      registrar: jest.fn().mockResolvedValue(JTI_SESION),
+      revocarTodasDeUsuario: jest.fn().mockResolvedValue(2),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AuthService,
@@ -118,6 +128,7 @@ describe('AuthService', () => {
           useValue: passwordResetRepository,
         },
         { provide: MailService, useValue: mailService },
+        { provide: SesionesService, useValue: sesionesService },
         {
           provide: ConfigService,
           useValue: {
@@ -161,6 +172,44 @@ describe('AuthService', () => {
         nivel: 'INFO',
       }),
     );
+  });
+
+  it('registra una sesión con la duración del JWT e incluye su jti en el token', async () => {
+    usersRepository.findByEmailOrIdentifier.mockResolvedValue(mockActiveUser);
+    const meta = { ip: '127.0.0.1', userAgent: 'Jest' };
+
+    await service.login(
+      { identifier: 'ADM-0001', password: 'AdminBiblio2026!' },
+      meta,
+    );
+
+    expect(sesionesService.registrar).toHaveBeenCalledWith(
+      mockActiveUser.id,
+      28800,
+      meta,
+    );
+    expect(jwtService.signAsync).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sub: mockActiveUser.id,
+        scope: 'access',
+        jti: JTI_SESION,
+      }),
+    );
+  });
+
+  it('no registra sesión cuando el login queda pendiente de MFA', async () => {
+    usersRepository.findByEmailOrIdentifier.mockResolvedValue(mockActiveUser);
+    mfaService.resolverDesafioLogin.mockResolvedValue({
+      tipo: 'MFA_REQUERIDO',
+      mfaToken: 'mfa-token',
+    });
+
+    await service.login({
+      identifier: 'ADM-0001',
+      password: 'AdminBiblio2026!',
+    });
+
+    expect(sesionesService.registrar).not.toHaveBeenCalled();
   });
 
   it('debe lanzar UnauthorizedException si el usuario no existe', async () => {
@@ -363,6 +412,10 @@ describe('AuthService', () => {
           accion: 'PASSWORD_RESET_COMPLETADO',
           nivel: 'SEGURIDAD',
         }),
+      );
+      expect(sesionesService.revocarTodasDeUsuario).toHaveBeenCalledWith(
+        mockActiveUser.id,
+        expect.objectContaining({ actor: null, rolUsuario: 'ADMIN' }),
       );
     });
 

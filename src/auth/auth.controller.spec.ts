@@ -4,6 +4,9 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import type { LoginResponseDto } from './dto/login-response.dto';
 import type { UserProfileDto } from './dto/user-profile.dto';
+import type { AuthenticatedUser } from './interfaces/jwt-payload.interface';
+import { MfaGuard } from './mfa/guards/mfa.guard';
+import { SesionesService } from './sesiones.service';
 
 describe('AuthController', () => {
   let controller: AuthController;
@@ -16,6 +19,21 @@ describe('AuthController', () => {
       | 'restablecerPassword'
     >
   >;
+  let sesionesService: jest.Mocked<
+    Pick<SesionesService, 'listar' | 'cerrar' | 'cerrarOtras' | 'logout'>
+  >;
+
+  const actor: AuthenticatedUser = {
+    id: '550e8400-e29b-41d4-a716-446655440000',
+    email: 'admin@bibliotk.utt.edu.mx',
+    matriculaOIdentificador: 'ADM-0001',
+    rol: 'ADMIN',
+    sesionId: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
+  };
+  const reqSesiones = {
+    ip: '198.51.100.20',
+    headers: { 'user-agent': 'TestAgent' },
+  } as unknown as Request;
 
   const mockUserProfile: UserProfileDto = {
     id: '550e8400-e29b-41d4-a716-446655440000',
@@ -41,10 +59,23 @@ describe('AuthController', () => {
       restablecerPassword: jest.fn(),
     };
 
+    sesionesService = {
+      listar: jest.fn(),
+      cerrar: jest.fn().mockResolvedValue(undefined),
+      cerrarOtras: jest.fn(),
+      logout: jest.fn().mockResolvedValue(undefined),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       controllers: [AuthController],
-      providers: [{ provide: AuthService, useValue: authService }],
-    }).compile();
+      providers: [
+        { provide: AuthService, useValue: authService },
+        { provide: SesionesService, useValue: sesionesService },
+      ],
+    })
+      .overrideGuard(MfaGuard)
+      .useValue({ canActivate: () => true })
+      .compile();
 
     controller = module.get<AuthController>(AuthController);
   });
@@ -127,6 +158,41 @@ describe('AuthController', () => {
     expect(result).toEqual(response);
     expect(authService.restablecerPassword).toHaveBeenCalledWith(dto, {
       ip: '198.51.100.11',
+      userAgent: 'TestAgent',
+    });
+  });
+
+  it('delega el listado de sesiones con el usuario autenticado', async () => {
+    sesionesService.listar.mockResolvedValue([]);
+
+    await expect(controller.listarSesiones(actor)).resolves.toEqual([]);
+    expect(sesionesService.listar).toHaveBeenCalledWith(actor);
+  });
+
+  it('delega cerrar una sesión por id con metadatos HTTP', async () => {
+    const id = '9b2a8f4e-1c3d-4e5f-8a9b-0c1d2e3f4a5b';
+
+    await controller.cerrarSesion({ id }, actor, reqSesiones);
+
+    expect(sesionesService.cerrar).toHaveBeenCalledWith(actor, id, {
+      ip: '198.51.100.20',
+      userAgent: 'TestAgent',
+    });
+  });
+
+  it('delega cerrar las demás sesiones y devuelve cuántas cerró', async () => {
+    sesionesService.cerrarOtras.mockResolvedValue({ revocadas: 3 });
+
+    await expect(
+      controller.cerrarOtrasSesiones(actor, reqSesiones),
+    ).resolves.toEqual({ revocadas: 3 });
+  });
+
+  it('delega logout en la sesión actual', async () => {
+    await controller.logout(actor, reqSesiones);
+
+    expect(sesionesService.logout).toHaveBeenCalledWith(actor, {
+      ip: '198.51.100.20',
       userAgent: 'TestAgent',
     });
   });

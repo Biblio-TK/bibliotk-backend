@@ -27,6 +27,7 @@ import {
   buildClientIpHeader,
   cleanupE2eRecords,
   createE2eUser,
+  firmarAccessTokenConSesion,
   MockIsbnMetadataProvider,
   type E2eCleanupTargets,
   type E2eUserFixture,
@@ -77,17 +78,8 @@ describe('Seguridad OWASP y observabilidad (e2e)', () => {
   let ipCounter = 900;
   const nextIp = () => buildClientIpHeader(ipCounter++);
 
-  const firmarToken = (user: E2eUserFixture): string => {
-    const payload: JwtPayload = {
-      sub: user.id,
-      email: user.email,
-      matricula: user.matriculaOIdentificador,
-      rol: user.rol,
-      scope: 'access',
-      amr: ['pwd'],
-    };
-    return jwtService.sign(payload);
-  };
+  const firmarToken = (user: E2eUserFixture): Promise<string> =>
+    firmarAccessTokenConSesion(db, jwtService, user);
 
   const registrosLog = (): RegistroLog[] =>
     logWriteSpy.mock.calls as RegistroLog[];
@@ -124,8 +116,8 @@ describe('Seguridad OWASP y observabilidad (e2e)', () => {
     lector = await createE2eUser(db, { rol: 'LECTOR', suffix });
     targets.userIds.push(admin.id, lector.id);
 
-    tokenAdmin = firmarToken(admin);
-    tokenLector = firmarToken(lector);
+    tokenAdmin = await firmarToken(admin);
+    tokenLector = await firmarToken(lector);
   });
 
   afterAll(async () => {

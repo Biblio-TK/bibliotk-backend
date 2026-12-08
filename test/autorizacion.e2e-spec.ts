@@ -6,7 +6,6 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { inArray } from 'drizzle-orm';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
-import type { JwtPayload } from '../src/auth/interfaces/jwt-payload.interface';
 import type { Env } from '../src/config/env.validation';
 import { configureHttpSecurity } from '../src/config/http-security.config';
 import {
@@ -29,6 +28,7 @@ import {
   buildTestIsbn13,
   cleanupE2eRecords,
   createE2eUser,
+  firmarAccessTokenConSesion,
   MockIsbnMetadataProvider,
   type E2eCleanupTargets,
   type E2eUserFixture,
@@ -84,19 +84,8 @@ describe('Autorización global, RBAC y propiedad de recursos (e2e)', () => {
   const signAccessToken = (
     user: E2eUserFixture,
     expiresIn?: number,
-  ): string => {
-    const payload: JwtPayload = {
-      sub: user.id,
-      email: user.email,
-      matricula: user.matriculaOIdentificador,
-      rol: user.rol,
-      scope: 'access',
-      amr: ['pwd'],
-    };
-    return expiresIn !== undefined
-      ? jwtService.sign(payload, { expiresIn })
-      : jwtService.sign(payload);
-  };
+  ): Promise<string> =>
+    firmarAccessTokenConSesion(db, jwtService, user, expiresIn);
 
   beforeAll(async () => {
     const moduleFixture: TestingModule = await Test.createTestingModule({
@@ -131,11 +120,11 @@ describe('Autorización global, RBAC y propiedad de recursos (e2e)', () => {
 
     targets.userIds.push(admin.id, bibliotecario.id, lectorA.id, lectorB.id);
 
-    tokenAdmin = signAccessToken(admin);
-    tokenBiblio = signAccessToken(bibliotecario);
-    tokenLectorA = signAccessToken(lectorA);
-    tokenLectorB = signAccessToken(lectorB);
-    tokenExpirado = signAccessToken(lectorA, -10);
+    tokenAdmin = await signAccessToken(admin);
+    tokenBiblio = await signAccessToken(bibliotecario);
+    tokenLectorA = await signAccessToken(lectorA);
+    tokenLectorB = await signAccessToken(lectorB);
+    tokenExpirado = await signAccessToken(lectorA, -10);
 
     await db.insert(credencialesQr).values([
       {

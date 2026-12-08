@@ -15,7 +15,9 @@ import {
   type UsuarioPublicoRecord,
   type UsuarioRecord,
 } from '../../database/schema/usuarios.schema';
+import type { SesionesRevocadasResponseDto } from '../../auth/dto/sesion.dto';
 import type { AuthenticatedUser } from '../../auth/interfaces/jwt-payload.interface';
+import { SesionesService } from '../../auth/sesiones.service';
 import { assertPropietarioORPersonal } from '../../auth/utils/assert-propietario.util';
 import type { MetadatosForensesRequest } from '../auditoria/utils/contexto-auditoria.util';
 import { CirculacionService } from '../circulacion/circulacion.service';
@@ -67,6 +69,7 @@ export class UsuariosService {
     private readonly circulacionService: CirculacionService,
     private readonly storageService: StorageService,
     private readonly recaptchaService: RecaptchaService,
+    private readonly sesionesService: SesionesService,
   ) {}
 
   async subirFotografiaSolicitud(
@@ -547,6 +550,8 @@ export class UsuariosService {
         userAgent: meta?.userAgent ?? null,
       });
 
+    await this.revocarSesionesPorEstado(usuario.id, 'INACTIVO', actor, meta);
+
     return this.toUsuarioPublico(usuarioActualizado);
   }
 
@@ -601,6 +606,15 @@ export class UsuariosService {
       direccionIp: meta?.direccionIp ?? null,
       userAgent: meta?.userAgent ?? null,
     });
+
+    if (dto.nuevoEstado !== 'ACTIVO') {
+      await this.revocarSesionesPorEstado(
+        usuarioId,
+        dto.nuevoEstado,
+        actor,
+        meta,
+      );
+    }
 
     return {
       usuario: this.toUsuarioPublico(resultado.usuario),
@@ -975,8 +989,9 @@ export class UsuariosService {
       (dto.rol !== undefined && dto.rol !== usuario.rol) ||
       (dto.estado !== undefined && dto.estado !== usuario.estado);
 
+    let actualizado: UsuarioRecord;
     try {
-      const actualizado =
+      actualizado =
         await this.usuariosRepository.actualizarPersonalEnTransaccion({
           usuarioId: usuario.id,
           cambios,
@@ -986,8 +1001,6 @@ export class UsuariosService {
           direccionIp: meta?.direccionIp ?? null,
           userAgent: meta?.userAgent ?? null,
         });
-
-      return this.toUsuarioPublico(actualizado);
     } catch (error: unknown) {
       if (this.isUniqueConstraintError(error)) {
         throw new ConflictException(
@@ -999,6 +1012,16 @@ export class UsuariosService {
         'No fue posible actualizar la cuenta de personal.',
       );
     }
+
+    if (
+      dto.estado !== undefined &&
+      dto.estado !== 'ACTIVO' &&
+      dto.estado !== usuario.estado
+    ) {
+      await this.revocarSesionesPorEstado(usuario.id, dto.estado, actor, meta);
+    }
+
+    return this.toUsuarioPublico(actualizado);
   }
 
   async darDeBajaPersonal(
@@ -1045,7 +1068,60 @@ export class UsuariosService {
       },
     );
 
+    await this.revocarSesionesPorEstado(usuario.id, 'INACTIVO', actor, meta);
+
     return this.toUsuarioPublico(actualizado);
+  }
+
+  /**
+   * Cierra de forma forzada todas las sesiones vigentes de un usuario
+   * (p. ej. ante sospecha de robo de cuenta). Exclusivo ADMIN.
+   */
+  async revocarSesionesUsuario(
+    usuarioId: string,
+    actor: AuthenticatedUser,
+    meta?: MetadatosForensesRequest,
+  ): Promise<SesionesRevocadasResponseDto> {
+    const usuario = await this.usuariosRepository.findById(usuarioId);
+    if (!usuario) {
+      throw new NotFoundException(
+        `No se encontró el usuario con identificador ${usuarioId}.`,
+      );
+    }
+
+    const revocadas = await this.sesionesService.revocarTodasDeUsuario(
+      usuario.id,
+      {
+        actor: { id: actor.id, rol: actor.rol },
+        motivo: 'cierre forzado por un administrador.',
+        meta: this.toRequestMetadata(meta),
+      },
+    );
+
+    return { revocadas };
+  }
+
+  private async revocarSesionesPorEstado(
+    usuarioId: string,
+    nuevoEstado: string,
+    actor: AuthenticatedUser,
+    meta?: MetadatosForensesRequest,
+  ): Promise<void> {
+    await this.sesionesService.revocarTodasDeUsuario(usuarioId, {
+      actor: { id: actor.id, rol: actor.rol },
+      motivo: `la cuenta pasó a estado ${nuevoEstado}.`,
+      meta: this.toRequestMetadata(meta),
+    });
+  }
+
+  private toRequestMetadata(meta?: MetadatosForensesRequest): {
+    ip?: string;
+    userAgent?: string;
+  } {
+    return {
+      ip: meta?.direccionIp ?? undefined,
+      userAgent: meta?.userAgent ?? undefined,
+    };
   }
 
   private assertStrongPassword(password: unknown): string {

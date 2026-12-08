@@ -1,16 +1,21 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
+  Param,
   Post,
   Req,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiForbiddenResponse,
+  ApiNoContentResponse,
+  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -29,13 +34,24 @@ import {
   PasswordResetMessageResponseDto,
   SolicitarRecuperacionPasswordDto,
 } from './dto/solicitar-recuperacion-password.dto';
+import {
+  SesionActivaDto,
+  SesionesRevocadasResponseDto,
+  SesionIdParamDto,
+} from './dto/sesion.dto';
 import { UserProfileDto } from './dto/user-profile.dto';
 import type { AuthenticatedUser } from './interfaces/jwt-payload.interface';
+import { RequireMfa } from './mfa/decorators/require-mfa.decorator';
+import { MfaGuard } from './mfa/guards/mfa.guard';
+import { SesionesService } from './sesiones.service';
 
 @ApiTags('Auth')
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly sesionesService: SesionesService,
+  ) {}
 
   /**
    * Autentica a un usuario mediante su correo electrónico o matrícula/identificador y contraseña.
@@ -159,6 +175,125 @@ export class AuthController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<UserProfileDto> {
     return this.authService.getProfile(user.id);
+  }
+
+  /**
+   * Lista las sesiones vigentes del usuario autenticado, marcando la actual.
+   */
+  @Get('sesiones')
+  @ApiBearerAuth()
+  @ApiOperation({
+    operationId: 'listarSesiones',
+    summary: 'Listar sesiones activas del usuario',
+    description:
+      'Devuelve las sesiones no cerradas ni expiradas, ordenadas por última actividad. La sesión del token actual lleva `actual: true`.',
+  })
+  @ApiOkResponse({
+    description: 'Sesiones vigentes del usuario.',
+    type: SesionActivaDto,
+    isArray: true,
+  })
+  @ApiUnauthorizedResponse({
+    description:
+      'Token JWT ausente, inválido, expirado o de una sesión cerrada.',
+  })
+  async listarSesiones(
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<SesionActivaDto[]> {
+    return this.sesionesService.listar(user);
+  }
+
+  /**
+   * Cierra todas las sesiones del usuario excepto la actual.
+   */
+  @Post('sesiones/cerrar-otras')
+  @RequireMfa('SESION_REVOCAR')
+  @UseGuards(MfaGuard)
+  @HttpCode(HttpStatus.OK)
+  @ApiBearerAuth()
+  @ApiOperation({
+    operationId: 'cerrarOtrasSesiones',
+    summary: 'Cerrar las demás sesiones',
+    description:
+      'Revoca todas las sesiones vigentes salvo la del token actual. El personal con MFA debe enviar una prueba step-up (`X-MFA-Proof`).',
+  })
+  @ApiOkResponse({
+    description: 'Sesiones cerradas.',
+    type: SesionesRevocadasResponseDto,
+  })
+  @ApiUnauthorizedResponse({
+    description:
+      'Token JWT ausente, inválido, expirado o de una sesión cerrada.',
+  })
+  async cerrarOtrasSesiones(
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req?: Request,
+  ): Promise<SesionesRevocadasResponseDto> {
+    return this.sesionesService.cerrarOtras(
+      user,
+      this.extractRequestMetadata(req),
+    );
+  }
+
+  /**
+   * Cierra una sesión propia, por ejemplo la de otro dispositivo.
+   */
+  @Delete('sesiones/:id')
+  @RequireMfa('SESION_REVOCAR')
+  @UseGuards(MfaGuard)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    operationId: 'cerrarSesion',
+    summary: 'Cerrar una sesión propia',
+    description:
+      'Revoca la sesión indicada si pertenece al usuario; su token deja de funcionar en la siguiente petición. El personal con MFA debe enviar una prueba step-up (`X-MFA-Proof`).',
+  })
+  @ApiNoContentResponse({ description: 'Sesión cerrada.' })
+  @ApiBadRequestResponse({
+    description: 'El identificador de sesión no es un UUID válido.',
+  })
+  @ApiUnauthorizedResponse({
+    description:
+      'Token JWT ausente, inválido, expirado o de una sesión cerrada.',
+  })
+  @ApiNotFoundResponse({
+    description: 'La sesión no existe, ya está cerrada o es de otro usuario.',
+  })
+  async cerrarSesion(
+    @Param() params: SesionIdParamDto,
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req?: Request,
+  ): Promise<void> {
+    await this.sesionesService.cerrar(
+      user,
+      params.id,
+      this.extractRequestMetadata(req),
+    );
+  }
+
+  /**
+   * Cierra la sesión del token actual en el servidor.
+   */
+  @Post('logout')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiBearerAuth()
+  @ApiOperation({
+    operationId: 'logout',
+    summary: 'Cerrar la sesión actual',
+    description:
+      'Revoca la sesión del token enviado; el token deja de ser válido aunque no haya expirado.',
+  })
+  @ApiNoContentResponse({ description: 'Sesión cerrada.' })
+  @ApiUnauthorizedResponse({
+    description:
+      'Token JWT ausente, inválido, expirado o de una sesión cerrada.',
+  })
+  async logout(
+    @CurrentUser() user: AuthenticatedUser,
+    @Req() req?: Request,
+  ): Promise<void> {
+    await this.sesionesService.logout(user, this.extractRequestMetadata(req));
   }
 
   private extractRequestMetadata(req?: Request): RequestMetadata {

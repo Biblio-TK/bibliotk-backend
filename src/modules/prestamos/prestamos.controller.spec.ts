@@ -13,6 +13,7 @@ import type {
   AuthenticatedUser,
   JwtPayload,
 } from '../../auth/interfaces/jwt-payload.interface';
+import { SesionesService } from '../../auth/sesiones.service';
 import { JwtStrategy } from '../../auth/strategies/jwt.strategy';
 import type { RolUsuario } from '../../database/schema/usuarios.schema';
 import { UsersRepository } from '../../users/users.repository';
@@ -353,6 +354,10 @@ describe('PrestamosController', () => {
         controllers: [PrestamosController],
         providers: [
           JwtStrategy,
+          {
+            provide: SesionesService,
+            useValue: { validar: jest.fn().mockResolvedValue('sesion-test') },
+          },
           { provide: APP_GUARD, useClass: JwtAuthGuard },
           { provide: APP_GUARD, useClass: RolesGuard },
           { provide: PrestamosService, useValue: httpPrestamosService },

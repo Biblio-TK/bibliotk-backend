@@ -18,6 +18,7 @@ import type {
   AuthenticatedUser,
   JwtPayload,
 } from '../../auth/interfaces/jwt-payload.interface';
+import { SesionesService } from '../../auth/sesiones.service';
 import { JwtStrategy } from '../../auth/strategies/jwt.strategy';
 import type {
   CredencialQrRecord,
@@ -349,6 +350,13 @@ describe('UsuariosController', () => {
           { provide: APP_GUARD, useClass: JwtAuthGuard },
           { provide: APP_GUARD, useClass: RolesGuard },
           MfaGuard,
+          {
+            provide: SesionesService,
+            useValue: {
+              validar: jest.fn().mockResolvedValue('sesion-test'),
+              revocarTodasDeUsuario: jest.fn().mockResolvedValue(0),
+            },
+          },
           {
             provide: MfaService,
             useValue: {

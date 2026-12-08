@@ -4,11 +4,14 @@ import type { Env } from '../../config/env.validation';
 import type { UsuarioRecord } from '../../database/schema';
 import type { UsersRepository } from '../../users/users.repository';
 import type { JwtPayload } from '../interfaces/jwt-payload.interface';
+import type { SesionesService } from '../sesiones.service';
 import { JwtStrategy } from './jwt.strategy';
 
 describe('JwtStrategy', () => {
   let strategy: JwtStrategy;
   let usersRepository: { findById: jest.Mock };
+  let sesionesService: { validar: jest.Mock };
+  const JTI = '0f8fad5b-d9cb-469f-a165-70867728950e';
 
   const activeUser: UsuarioRecord = {
     id: 'user-1',
@@ -39,6 +42,9 @@ describe('JwtStrategy', () => {
     usersRepository = {
       findById: jest.fn().mockResolvedValue(activeUser),
     };
+    sesionesService = {
+      validar: jest.fn().mockResolvedValue('sesion-1'),
+    };
     const configService = {
       get: jest.fn().mockReturnValue('super-secret-jwt-key-123456'),
     } as unknown as ConfigService<Env, true>;
@@ -46,6 +52,7 @@ describe('JwtStrategy', () => {
     strategy = new JwtStrategy(
       configService,
       usersRepository as unknown as UsersRepository,
+      sesionesService as unknown as SesionesService,
     );
   });
 
@@ -54,6 +61,7 @@ describe('JwtStrategy', () => {
     email: activeUser.email,
     matricula: activeUser.matriculaOIdentificador,
     rol: activeUser.rol,
+    jti: JTI,
     ...over,
   });
 
@@ -65,6 +73,7 @@ describe('JwtStrategy', () => {
       email: activeUser.email,
       matriculaOIdentificador: activeUser.matriculaOIdentificador,
       rol: activeUser.rol,
+      sesionId: 'sesion-1',
     });
 
     await expect(strategy.validate(basePayload())).resolves.toEqual({
@@ -72,6 +81,7 @@ describe('JwtStrategy', () => {
       email: activeUser.email,
       matriculaOIdentificador: activeUser.matriculaOIdentificador,
       rol: activeUser.rol,
+      sesionId: 'sesion-1',
     });
   });
 
@@ -136,5 +146,33 @@ describe('JwtStrategy', () => {
         basePayload({ scope: 'access', iat: updatedAtSeconds }),
       ),
     ).resolves.toMatchObject({ id: activeUser.id });
+  });
+
+  it('valida la sesión del jti contra el usuario del token', async () => {
+    await strategy.validate(basePayload({ scope: 'access' }));
+
+    expect(sesionesService.validar).toHaveBeenCalledWith(JTI, activeUser.id);
+  });
+
+  it('propaga el 401 cuando la sesión está cerrada, vencida o no existe', async () => {
+    sesionesService.validar.mockRejectedValue(
+      new UnauthorizedException('La sesión fue cerrada.'),
+    );
+
+    await expect(
+      strategy.validate(basePayload({ scope: 'access' })),
+    ).rejects.toThrow('La sesión fue cerrada.');
+  });
+
+  it('no consulta la sesión si la cuenta no está ACTIVO', async () => {
+    usersRepository.findById.mockResolvedValue({
+      ...activeUser,
+      estado: 'SUSPENDIDO',
+    });
+
+    await expect(
+      strategy.validate(basePayload({ scope: 'access' })),
+    ).rejects.toThrow(ForbiddenException);
+    expect(sesionesService.validar).not.toHaveBeenCalled();
   });
 });

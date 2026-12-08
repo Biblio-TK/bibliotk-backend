@@ -1,9 +1,12 @@
 import { ConfigService } from '@nestjs/config';
+import type { JwtService } from '@nestjs/jwt';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test, type TestingModule } from '@nestjs/testing';
 import * as bcrypt from 'bcrypt';
 import { eq, inArray, or } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
 import { AppModule } from '../src/app.module';
+import type { JwtPayload } from '../src/auth/interfaces/jwt-payload.interface';
 
 jest.mock('@scalar/nestjs-api-reference', () => ({
   apiReference: jest.fn(),
@@ -22,6 +25,7 @@ import {
   librosAutores,
 } from '../src/database/schema/books.schema';
 import { prestamos } from '../src/database/schema/circulacion.schema';
+import { sesionesUsuario } from '../src/database/schema/sesiones.schema';
 import {
   logsSistema,
   multas,
@@ -151,6 +155,45 @@ export async function createE2eUser(
     password,
     rol: created.rol,
   };
+}
+
+/**
+ * Firma un access token como el del login: registra su sesión en
+ * `sesiones_usuario` y pone el `jti` en el payload, porque `JwtStrategy`
+ * rechaza tokens sin sesión vigente.
+ */
+export async function firmarAccessTokenConSesion(
+  db: DrizzleDatabase,
+  jwtService: JwtService,
+  user: Pick<
+    E2eUserFixture,
+    'id' | 'email' | 'matriculaOIdentificador' | 'rol'
+  >,
+  expiresIn?: number,
+): Promise<string> {
+  const jti = randomUUID();
+  const ahora = new Date();
+  await db.insert(sesionesUsuario).values({
+    usuarioId: user.id,
+    jti,
+    dispositivo: 'E2E',
+    creadaEn: ahora,
+    ultimaActividadEn: ahora,
+    expiraEn: new Date(ahora.getTime() + 60 * 60_000),
+  });
+
+  const payload: JwtPayload = {
+    sub: user.id,
+    email: user.email,
+    matricula: user.matriculaOIdentificador,
+    rol: user.rol,
+    scope: 'access',
+    amr: ['pwd'],
+    jti,
+  };
+  return expiresIn !== undefined
+    ? jwtService.sign(payload, { expiresIn })
+    : jwtService.sign(payload);
 }
 
 /**
