@@ -47,7 +47,7 @@ docker run -d --name bibliotk-pg-e2e \
   postgres:16-alpine
 ```
 
-### Paso 2: Aplicar las migraciones Flyway (`V1`..`V4`, sin seeds obligatorios)
+### Paso 2: Aplicar todas las migraciones Flyway (`V*`, sin seeds obligatorios)
 
 Desde `bibliotk-infra/`:
 
