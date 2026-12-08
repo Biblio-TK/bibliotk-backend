@@ -1,4 +1,10 @@
-# Reglas de propietarios de código (CODEOWNERS)
-# Descomenta y reemplaza los usuarios o equipos de GitHub para asignar revisores automáticos.
+# =============================================================================
+# CODEOWNERS - Biblio-TK
+# =============================================================================
+# El ruleset de la rama por defecto y de `main` exige 1 aprobación de un code
+# owner. Los revisores son el Product Owner (@EGuereca) y el Scrum Master
+# (@LGSUSDLR): basta la aprobación de uno de los dos. Si el autor del PR es uno
+# de ellos, aprueba el otro.
+# Política completa: bibliotk-docs/Unidad3/07-git-y-politicas-pr.md
 
-# * @organizacion/equipo-backend @usuario-arquitecto
+* @EGuereca @LGSUSDLR
