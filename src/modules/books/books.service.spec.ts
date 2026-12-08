@@ -1,9 +1,10 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Logger, NotFoundException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import {
   DEFAULT_BOOK_COVER_PLACEHOLDER,
   type EjemplarRecord,
 } from '../../database/schema/books.schema';
+import { StorageService } from '../storage/storage.service';
 import { BooksService } from './books.service';
 import type { CreateBookInventoryDto } from './dto/create-book-inventory.dto';
 import { IsbnMetadataProvider } from './providers/isbn-metadata.provider';
@@ -30,6 +31,9 @@ describe('BooksService', () => {
   >;
   let isbnMetadataProvider: jest.Mocked<
     Pick<IsbnMetadataProvider, 'fetchByIsbn'>
+  >;
+  let storageService: jest.Mocked<
+    Pick<StorageService, 'uploadExternalCover' | 'deleteFileByUrl'>
   >;
 
   const mockBookRecord: BookSummaryRecord = {
@@ -92,11 +96,17 @@ describe('BooksService', () => {
       fetchByIsbn: jest.fn(),
     };
 
+    storageService = {
+      uploadExternalCover: jest.fn(),
+      deleteFileByUrl: jest.fn().mockResolvedValue(undefined),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         BooksService,
         { provide: BooksRepository, useValue: booksRepository },
         { provide: IsbnMetadataProvider, useValue: isbnMetadataProvider },
+        { provide: StorageService, useValue: storageService },
       ],
     }).compile();
 
@@ -339,6 +349,110 @@ describe('BooksService', () => {
         },
       ]);
     });
+
+    it('debe descargar la portada externa y persistir /uploads/portadas/... en MinIO', async () => {
+      const minioUrl =
+        '/uploads/portadas/11111111-1111-4111-8111-111111111111.jpg';
+      storageService.uploadExternalCover.mockResolvedValue({
+        key: 'portadas/11111111-1111-4111-8111-111111111111.jpg',
+        url: minioUrl,
+        mimeType: 'image/jpeg',
+        size: 12000,
+      });
+      booksRepository.createBookAndCopiesTransaction.mockResolvedValue({
+        book: { ...mockBookRecord, portadaUrl: minioUrl },
+        copies: [mockCopyRecord],
+        reusedExistingBook: false,
+      });
+
+      const dto: CreateBookInventoryDto = {
+        isbn: '9780132350884',
+        titulo: 'Clean Code',
+        autor: 'Robert C. Martin',
+        portadaUrl:
+          'https://covers.openlibrary.org/b/id/123456-L.jpg?default=false',
+        signaturaTopografica: 'QA76.73.C153 M37',
+        pasillo: 'Pasillo A-2',
+        estante: 'Estante 4',
+        adquisicion: 'COMPRA',
+        cantidadCopias: 1,
+      };
+
+      const result = await service.createInventoryBatch(dto);
+
+      expect(storageService.uploadExternalCover).toHaveBeenCalledWith(
+        'https://covers.openlibrary.org/b/id/123456-L.jpg?default=false',
+      );
+      const txCallArg =
+        booksRepository.createBookAndCopiesTransaction.mock.calls[0]?.[0];
+      expect(txCallArg?.book.portadaUrl).toBe(minioUrl);
+      expect(result.book.portadaUrl).toBe(minioUrl);
+    });
+
+    it('debe conservar una portadaUrl local (/uploads/...) sin descargarla de nuevo', async () => {
+      const localUrl = '/uploads/portadas/subida-manual.webp';
+      booksRepository.createBookAndCopiesTransaction.mockResolvedValue({
+        book: { ...mockBookRecord, portadaUrl: localUrl },
+        copies: [mockCopyRecord],
+        reusedExistingBook: false,
+      });
+
+      const dto: CreateBookInventoryDto = {
+        isbn: '9780132350884',
+        titulo: 'Clean Code',
+        autor: 'Robert C. Martin',
+        portadaUrl: localUrl,
+        signaturaTopografica: 'QA76.73.C153 M37',
+        pasillo: 'Pasillo A-2',
+        estante: 'Estante 4',
+        adquisicion: 'COMPRA',
+        cantidadCopias: 1,
+      };
+
+      await service.createInventoryBatch(dto);
+
+      expect(storageService.uploadExternalCover).not.toHaveBeenCalled();
+      const txCallArg =
+        booksRepository.createBookAndCopiesTransaction.mock.calls[0]?.[0];
+      expect(txCallArg?.book.portadaUrl).toBe(localUrl);
+    });
+
+    it('debe usar el placeholder y advertir sin fallar el alta cuando falla la descarga de portada externa', async () => {
+      const warnSpy = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      storageService.uploadExternalCover.mockRejectedValue(
+        new Error('The operation was aborted'),
+      );
+      booksRepository.createBookAndCopiesTransaction.mockResolvedValue({
+        book: { ...mockBookRecord, portadaUrl: DEFAULT_BOOK_COVER_PLACEHOLDER },
+        copies: [mockCopyRecord],
+        reusedExistingBook: false,
+      });
+
+      const dto: CreateBookInventoryDto = {
+        isbn: '9780132350884',
+        titulo: 'Clean Code',
+        autor: 'Robert C. Martin',
+        portadaUrl: 'https://covers.openlibrary.org/b/id/999-L.jpg',
+        signaturaTopografica: 'QA76.73.C153 M37',
+        pasillo: 'Pasillo A-2',
+        estante: 'Estante 4',
+        adquisicion: 'COMPRA',
+        cantidadCopias: 1,
+      };
+
+      try {
+        const result = await service.createInventoryBatch(dto);
+        const txCallArg =
+          booksRepository.createBookAndCopiesTransaction.mock.calls[0]?.[0];
+        expect(txCallArg?.book.portadaUrl).toBe(DEFAULT_BOOK_COVER_PLACEHOLDER);
+        expect(result.book.portadaUrl).toBe(DEFAULT_BOOK_COVER_PLACEHOLDER);
+        expect(warnSpy).toHaveBeenCalled();
+      } finally {
+        warnSpy.mockRestore();
+      }
+    });
   });
 
   describe('updateCopyStatus', () => {
@@ -441,6 +555,81 @@ describe('BooksService', () => {
       ).rejects.toThrow(
         'El código ISBN proporcionado ya se encuentra asignado a otro libro.',
       );
+    });
+
+    it('debe descargar y guardar en MinIO cuando updateBook recibe una portadaUrl externa', async () => {
+      const minioUrl =
+        '/uploads/portadas/22222222-2222-4222-8222-222222222222.png';
+      storageService.uploadExternalCover.mockResolvedValue({
+        key: 'portadas/22222222-2222-4222-8222-222222222222.png',
+        url: minioUrl,
+        mimeType: 'image/png',
+        size: 8000,
+      });
+      booksRepository.updateBookMetadataTransaction.mockResolvedValue({
+        ...mockBookRecord,
+        portadaUrl: minioUrl,
+      });
+
+      const result = await service.updateBook(mockBookRecord.id, {
+        portadaUrl: 'https://books.google.com/books/content?id=abc&zoom=1',
+      });
+
+      expect(storageService.uploadExternalCover).toHaveBeenCalledWith(
+        'https://books.google.com/books/content?id=abc&zoom=1',
+      );
+      expect(
+        booksRepository.updateBookMetadataTransaction,
+      ).toHaveBeenCalledWith(
+        mockBookRecord.id,
+        { portadaUrl: minioUrl },
+        undefined,
+      );
+      expect(result.portadaUrl).toBe(minioUrl);
+    });
+
+    it('debe limpiar la portada recién subida si updateBook no encuentra el libro y usar placeholder si falla descarga', async () => {
+      const warnSpy = jest
+        .spyOn(Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      const minioUrl =
+        '/uploads/portadas/33333333-3333-4333-8333-333333333333.jpg';
+
+      try {
+        storageService.uploadExternalCover.mockResolvedValueOnce({
+          key: 'portadas/33333333-3333-4333-8333-333333333333.jpg',
+          url: minioUrl,
+          mimeType: 'image/jpeg',
+          size: 5000,
+        });
+        booksRepository.updateBookMetadataTransaction.mockResolvedValueOnce(
+          undefined,
+        );
+
+        await expect(
+          service.updateBook(mockBookRecord.id, {
+            portadaUrl: 'https://covers.openlibrary.org/b/id/123-L.jpg',
+          }),
+        ).rejects.toThrow(NotFoundException);
+        expect(storageService.deleteFileByUrl).toHaveBeenCalledWith(minioUrl);
+
+        storageService.uploadExternalCover.mockRejectedValueOnce(
+          new Error('Host no permitido'),
+        );
+        booksRepository.updateBookMetadataTransaction.mockResolvedValueOnce({
+          ...mockBookRecord,
+          portadaUrl: DEFAULT_BOOK_COVER_PLACEHOLDER,
+        });
+
+        const fallbackRes = await service.updateBook(mockBookRecord.id, {
+          portadaUrl: 'https://evil.example.com/portada.jpg',
+        });
+
+        expect(fallbackRes.portadaUrl).toBe(DEFAULT_BOOK_COVER_PLACEHOLDER);
+        expect(warnSpy).toHaveBeenCalled();
+      } finally {
+        warnSpy.mockRestore();
+      }
     });
   });
 

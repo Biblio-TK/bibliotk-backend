@@ -18,9 +18,11 @@ import {
   ALLOWED_IMAGE_MIME_TYPES,
   MAX_IMAGE_UPLOAD_SIZE_BYTES,
   MAX_USER_PHOTO_SIZE_BYTES,
+  MIN_EXTERNAL_COVER_SIZE_BYTES,
   STORAGE_S3_CLIENT,
 } from './storage.constants';
 import { StorageService } from './storage.service';
+import { externalImageDeps } from './utils/external-image.util';
 
 function crearArchivoMock(
   overrides: Partial<Express.Multer.File> & { buffer: Buffer },
@@ -58,6 +60,7 @@ describe('StorageService', () => {
       UPLOADS_PUBLIC_PREFIX: '/uploads',
       UPLOAD_MAX_FILE_SIZE_BYTES: MAX_IMAGE_UPLOAD_SIZE_BYTES,
       UPLOAD_MAX_DOCUMENT_SIZE_BYTES: 10 * 1024 * 1024,
+      EXTERNAL_API_TIMEOUT_MS: 2000,
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -254,5 +257,218 @@ describe('StorageService', () => {
     await expect(
       service.getObjectStream('usuarios', 'inexistente.png'),
     ).rejects.toThrow(NotFoundException);
+  });
+
+  describe('uploadExternalCover', () => {
+    let fetchSpy: jest.SpyInstance<
+      Promise<Response>,
+      [input: string | URL | Request, init?: RequestInit]
+    >;
+    let lookupSpy: jest.SpyInstance;
+
+    const validJpegBuffer = Buffer.concat([
+      JPEG_HEADER,
+      Buffer.alloc(MIN_EXTERNAL_COVER_SIZE_BYTES + 256, 0xaa),
+    ]);
+
+    beforeEach(() => {
+      lookupSpy = jest
+        .spyOn(externalImageDeps, 'lookup')
+        .mockResolvedValue([{ address: '142.250.190.14', family: 4 }]);
+      fetchSpy = jest.spyOn(globalThis, 'fetch');
+    });
+
+    afterEach(() => {
+      fetchSpy.mockRestore();
+      lookupSpy.mockRestore();
+    });
+
+    function buildBinaryResponse(
+      body: Buffer,
+      options: {
+        status?: number;
+        headers?: Record<string, string>;
+      } = {},
+    ): Response {
+      const status = options.status ?? 200;
+      const headers = new Headers(options.headers);
+      return {
+        ok: status >= 200 && status < 300,
+        status,
+        headers,
+        body: null,
+        arrayBuffer: jest
+          .fn()
+          .mockResolvedValue(
+            body.buffer.slice(
+              body.byteOffset,
+              body.byteOffset + body.byteLength,
+            ),
+          ),
+      } as unknown as Response;
+    }
+
+    it('debe descargar una portada válida desde Open Library y subirla a portadas/ en MinIO', async () => {
+      fetchSpy.mockResolvedValueOnce(
+        buildBinaryResponse(validJpegBuffer, {
+          headers: {
+            'content-type': 'image/jpeg; charset=binary',
+            'content-length': String(validJpegBuffer.length),
+          },
+        }),
+      );
+
+      const result = await service.uploadExternalCover(
+        'https://covers.openlibrary.org/b/id/123456-L.jpg?default=false',
+      );
+
+      expect(result.key).toMatch(/^portadas\/[a-f0-9-]+\.jpg$/);
+      expect(result.url).toBe(`/uploads/${result.key}`);
+      expect(result.mimeType).toBe('image/jpeg');
+      expect(
+        sendMock.mock.calls.some((call) => call[0] instanceof PutObjectCommand),
+      ).toBe(true);
+    });
+
+    it('debe permitir redirecciones seguras hacia archive.org cuando la portada redirige al CDN', async () => {
+      fetchSpy
+        .mockResolvedValueOnce(
+          buildBinaryResponse(Buffer.alloc(0), {
+            status: 302,
+            headers: {
+              location: 'https://ia800100.us.archive.org/cover.jpg',
+            },
+          }),
+        )
+        .mockResolvedValueOnce(
+          buildBinaryResponse(validJpegBuffer, {
+            headers: { 'content-type': 'image/jpeg' },
+          }),
+        );
+
+      const result = await service.uploadExternalCover(
+        'https://covers.openlibrary.org/b/id/987654-L.jpg?default=false',
+      );
+
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(result.url).toMatch(/^\/uploads\/portadas\/[a-f0-9-]+\.jpg$/);
+    });
+
+    it('debe rechazar imágenes menores al mínimo (ej. pixel 1x1) sin subir a MinIO', async () => {
+      const oneByOnePng = Buffer.concat([PNG_HEADER, Buffer.alloc(60, 0x00)]);
+      fetchSpy.mockResolvedValueOnce(
+        buildBinaryResponse(oneByOnePng, {
+          headers: { 'content-type': 'image/png' },
+        }),
+      );
+
+      await expect(
+        service.uploadExternalCover(
+          'https://covers.openlibrary.org/b/id/111111-L.jpg',
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(sendMock).not.toHaveBeenCalled();
+    });
+
+    it('debe rechazar MIME types no permitidos (como image/gif o text/html)', async () => {
+      fetchSpy.mockResolvedValueOnce(
+        buildBinaryResponse(validJpegBuffer, {
+          headers: { 'content-type': 'image/gif' },
+        }),
+      );
+
+      await expect(
+        service.uploadExternalCover(
+          'https://books.google.com/books/content?id=abc&zoom=1',
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(sendMock).not.toHaveBeenCalled();
+    });
+
+    it('debe rechazar archivos mayores a 5 MB antes o durante la lectura', async () => {
+      fetchSpy.mockResolvedValueOnce(
+        buildBinaryResponse(Buffer.alloc(16), {
+          headers: {
+            'content-type': 'image/jpeg',
+            'content-length': String(MAX_IMAGE_UPLOAD_SIZE_BYTES + 1),
+          },
+        }),
+      );
+
+      await expect(
+        service.uploadExternalCover(
+          'https://books.google.com/books/content?id=abc&zoom=1',
+        ),
+      ).rejects.toThrow(PayloadTooLargeException);
+      expect(sendMock).not.toHaveBeenCalled();
+    });
+
+    it('debe propagar error en timeout/AbortError sin subir nada a MinIO', async () => {
+      const abortError = new Error('The operation was aborted');
+      abortError.name = 'AbortError';
+      fetchSpy.mockRejectedValueOnce(abortError);
+
+      await expect(
+        service.uploadExternalCover(
+          'https://books.google.com/books/content?id=abc&zoom=1',
+        ),
+      ).rejects.toThrow('The operation was aborted');
+      expect(sendMock).not.toHaveBeenCalled();
+    });
+
+    it('debe bloquear hosts fuera de la lista blanca y URLs no HTTPS sin invocar fetch', async () => {
+      await expect(
+        service.uploadExternalCover('http://books.google.com/cover.jpg'),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.uploadExternalCover('https://evil.example.com/cover.jpg'),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.uploadExternalCover('https://evil-archive.org/cover.jpg'),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it('debe bloquear IPs literales, IPs privadas resueltas por DNS y redirecciones hacia destinos bloqueados', async () => {
+      await expect(
+        service.uploadExternalCover('https://127.0.0.1/cover.jpg'),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        service.uploadExternalCover(
+          'https://169.254.169.254/latest/meta-data/',
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      lookupSpy.mockResolvedValueOnce([{ address: '10.0.0.5', family: 4 }]);
+      await expect(
+        service.uploadExternalCover('https://books.google.com/cover.jpg'),
+      ).rejects.toThrow(BadRequestException);
+
+      lookupSpy.mockResolvedValueOnce([
+        { address: '::ffff:169.254.169.254', family: 6 },
+      ]);
+      await expect(
+        service.uploadExternalCover('https://books.google.com/cover.jpg'),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      lookupSpy.mockResolvedValue([{ address: '142.250.190.14', family: 4 }]);
+      fetchSpy.mockResolvedValueOnce(
+        buildBinaryResponse(Buffer.alloc(0), {
+          status: 302,
+          headers: { location: 'https://169.254.169.254/latest/meta-data/' },
+        }),
+      );
+
+      await expect(
+        service.uploadExternalCover('https://covers.openlibrary.org/cover.jpg'),
+      ).rejects.toThrow(BadRequestException);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
   });
 });

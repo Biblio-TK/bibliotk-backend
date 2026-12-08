@@ -26,12 +26,21 @@ import type {
 } from './interfaces/storage.interface';
 import {
   ALLOWED_DOCUMENT_MIME_TYPES,
+  ALLOWED_EXTERNAL_COVER_HOSTS,
   ALLOWED_IMAGE_MIME_TYPES,
+  MAX_EXTERNAL_COVER_REDIRECTS,
+  MAX_IMAGE_UPLOAD_SIZE_BYTES,
   MIME_TO_EXTENSION,
+  MIN_EXTERNAL_COVER_SIZE_BYTES,
   STORAGE_FOLDERS,
   STORAGE_S3_CLIENT,
   type StorageFolder,
 } from './storage.constants';
+import {
+  normalizeImageMimeType,
+  readResponseBufferWithLimit,
+  validateExternalCoverUrl,
+} from './utils/external-image.util';
 import { validateFileMagicBytes } from './utils/file-validation.util';
 
 @Injectable()
@@ -135,6 +144,120 @@ export class StorageService {
         infer: true,
       }),
     });
+  }
+
+  /**
+   * Descarga una portada desde un proveedor externo permitido (con protección SSRF) y la sube a MinIO bajo `portadas/`.
+   */
+  async uploadExternalCover(rawUrl: string): Promise<UploadedFileResult> {
+    const timeoutMs =
+      this.configService.get('EXTERNAL_API_TIMEOUT_MS', { infer: true }) ??
+      4000;
+    const configuredMax =
+      this.configService.get('UPLOAD_MAX_FILE_SIZE_BYTES', { infer: true }) ??
+      MAX_IMAGE_UPLOAD_SIZE_BYTES;
+    const maxSizeBytes = Math.min(configuredMax, MAX_IMAGE_UPLOAD_SIZE_BYTES);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+    try {
+      let currentUrl = rawUrl;
+      let finalResponse: Response | null = null;
+
+      for (
+        let redirectCount = 0;
+        redirectCount <= MAX_EXTERNAL_COVER_REDIRECTS;
+        redirectCount += 1
+      ) {
+        const validatedUrl = await validateExternalCoverUrl(
+          currentUrl,
+          ALLOWED_EXTERNAL_COVER_HOSTS,
+        );
+
+        const response = await fetch(validatedUrl.toString(), {
+          method: 'GET',
+          redirect: 'manual',
+          signal: controller.signal,
+          headers: {
+            Accept: 'image/jpeg,image/png,image/webp;q=0.9,*/*;q=0.1',
+            'User-Agent': 'Biblio-TK/1.0',
+          },
+        });
+
+        if (response.status >= 300 && response.status < 400) {
+          const location = response.headers.get('location');
+          if (!location) {
+            throw new BadRequestException(
+              'Redirección sin cabecera Location al descargar portada externa.',
+            );
+          }
+          currentUrl = new URL(location, validatedUrl).toString();
+          continue;
+        }
+
+        if (!response.ok) {
+          throw new BadRequestException(
+            `El servidor remoto respondió con estado HTTP ${response.status} al descargar la portada.`,
+          );
+        }
+
+        finalResponse = response;
+        break;
+      }
+
+      if (!finalResponse) {
+        throw new BadRequestException(
+          'Se excedió el límite de redirecciones al descargar la portada externa.',
+        );
+      }
+
+      const mimeType = normalizeImageMimeType(
+        finalResponse.headers.get('content-type'),
+      );
+      if (
+        !ALLOWED_IMAGE_MIME_TYPES.includes(
+          mimeType as (typeof ALLOWED_IMAGE_MIME_TYPES)[number],
+        )
+      ) {
+        throw new BadRequestException(
+          `Tipo MIME no permitido en portada externa (${mimeType || 'desconocido'}).`,
+        );
+      }
+
+      const buffer = await readResponseBufferWithLimit(
+        finalResponse,
+        maxSizeBytes,
+      );
+      if (buffer.length < MIN_EXTERNAL_COVER_SIZE_BYTES) {
+        throw new BadRequestException(
+          `La imagen descargada (${buffer.length} bytes) es demasiado pequeña y podría corresponder a un placeholder vacío.`,
+        );
+      }
+
+      const extension = MIME_TO_EXTENSION[mimeType];
+      const syntheticFile: Express.Multer.File = {
+        fieldname: 'portada',
+        originalname: `portada.${extension}`,
+        encoding: '7bit',
+        mimetype: mimeType,
+        size: buffer.length,
+        buffer,
+        stream: Readable.from(buffer),
+        destination: '',
+        filename: '',
+        path: '',
+      };
+
+      return await this.uploadFile({
+        file: syntheticFile,
+        folder: 'portadas',
+        allowedMimeTypes: ALLOWED_IMAGE_MIME_TYPES,
+        maxSizeBytes,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async deleteFileByUrl(url: string | null | undefined): Promise<void> {

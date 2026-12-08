@@ -17,6 +17,10 @@ import type {
   OpenLibrarySearchApiResponse,
   OpenLibrarySearchDoc,
 } from '../interfaces/external-isbn.interface';
+import {
+  normalizeGoogleBooksCoverUrl,
+  normalizeOpenLibraryCoverUrl,
+} from '../utils/cover-url.util';
 import { getIsbnLookupCandidates, normalizeIsbn } from '../utils/isbn.util';
 
 const DEFAULT_UNKNOWN_AUTHOR = 'Autor Desconocido';
@@ -528,10 +532,7 @@ export class IsbnMetadataProvider {
 
     const rawCover =
       volume.imageLinks?.thumbnail ?? volume.imageLinks?.smallThumbnail ?? null;
-    const portadaUrl =
-      typeof rawCover === 'string' && rawCover.trim().length > 0
-        ? rawCover.trim().replace(/^http:\/\//i, 'https://')
-        : null;
+    const portadaUrl = normalizeGoogleBooksCoverUrl(rawCover);
 
     return {
       isbn,
@@ -609,10 +610,7 @@ export class IsbnMetadataProvider {
       bookData.cover?.medium ??
       bookData.cover?.small ??
       null;
-    const portadaUrl =
-      typeof rawCover === 'string' && rawCover.trim().length > 0
-        ? rawCover.trim().replace(/^http:\/\//i, 'https://')
-        : null;
+    const portadaUrl = normalizeOpenLibraryCoverUrl(rawCover);
 
     return {
       isbn,
@@ -693,7 +691,9 @@ export class IsbnMetadataProvider {
       : undefined;
     const portadaUrl =
       firstCoverId !== undefined
-        ? `${OPEN_LIBRARY_COVERS_BASE_URL}/${firstCoverId}-L.jpg`
+        ? normalizeOpenLibraryCoverUrl(
+            `${OPEN_LIBRARY_COVERS_BASE_URL}/${firstCoverId}-L.jpg`,
+          )
         : null;
 
     return {
@@ -770,7 +770,9 @@ export class IsbnMetadataProvider {
 
     const portadaUrl =
       typeof doc.cover_i === 'number' && doc.cover_i > 0
-        ? `${OPEN_LIBRARY_COVERS_BASE_URL}/${doc.cover_i}-L.jpg`
+        ? normalizeOpenLibraryCoverUrl(
+            `${OPEN_LIBRARY_COVERS_BASE_URL}/${doc.cover_i}-L.jpg`,
+          )
         : null;
 
     return {

@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   InternalServerErrorException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
@@ -11,6 +12,7 @@ import {
   type EjemplarRecord,
 } from '../../database/schema/books.schema';
 import type { ContextoAuditoriaRequest } from '../auditoria/interfaces/auditoria.interface';
+import { StorageService } from '../storage/storage.service';
 import type { CreateBookInventoryDto } from './dto/create-book-inventory.dto';
 import type { InventoryQueryDto } from './dto/inventory-query.dto';
 import type { UpdateBookDto } from './dto/update-book.dto';
@@ -47,9 +49,12 @@ const INTERNAL_CODE_SUFFIX_LENGTH = 6;
 
 @Injectable()
 export class BooksService {
+  private readonly logger = new Logger(BooksService.name);
+
   constructor(
     private readonly booksRepository: BooksRepository,
     private readonly isbnMetadataProvider: IsbnMetadataProvider,
+    private readonly storageService: StorageService,
   ) {}
 
   async lookupByIsbn(rawIsbn: string): Promise<IsbnLookupResult> {
@@ -107,10 +112,8 @@ export class BooksService {
     auditoria?: ContextoAuditoriaRequest,
   ): Promise<CreatedBookBatchResult> {
     const normalizedIsbn = dto.isbn ? this.normalizeIsbn(dto.isbn) : null;
-    const resolvedPortadaUrl =
-      dto.portadaUrl && dto.portadaUrl.trim().length > 0
-        ? dto.portadaUrl.trim()
-        : DEFAULT_BOOK_COVER_PLACEHOLDER;
+    const { url: resolvedPortadaUrl, uploadedUrl } =
+      await this.resolvePortadaForPersistence(dto.portadaUrl);
 
     const codigosInventario = this.generateUniqueInternalCodes(
       dto.cantidadCopias,
@@ -194,6 +197,10 @@ export class BooksService {
         auditoria,
       });
     } catch (error: unknown) {
+      if (uploadedUrl) {
+        await this.storageService.deleteFileByUrl(uploadedUrl);
+      }
+
       if (this.isUniqueConstraintError(error)) {
         throw new ConflictException(
           'Conflicto de unicidad al registrar el libro o sus códigos internos de ejemplar.',
@@ -307,6 +314,7 @@ export class BooksService {
     auditoria?: ContextoAuditoriaRequest,
   ): Promise<BookSummaryRecord> {
     const changes: UpdateBookMetadataChanges = {};
+    let uploadedCoverUrl: string | null = null;
 
     if (dto.isbn !== undefined) {
       changes.isbn = dto.isbn ? this.normalizeIsbn(dto.isbn) : null;
@@ -339,7 +347,15 @@ export class BooksService {
       changes.descripcion = dto.descripcion?.trim() ?? null;
     }
     if (dto.portadaUrl !== undefined) {
-      changes.portadaUrl = dto.portadaUrl?.trim() ?? null;
+      if (dto.portadaUrl === null || dto.portadaUrl.trim().length === 0) {
+        changes.portadaUrl = null;
+      } else {
+        const resolved = await this.resolvePortadaForPersistence(
+          dto.portadaUrl,
+        );
+        changes.portadaUrl = resolved.url;
+        uploadedCoverUrl = resolved.uploadedUrl;
+      }
     }
     if (dto.formato !== undefined) {
       changes.formato = dto.formato;
@@ -368,6 +384,9 @@ export class BooksService {
       );
 
       if (!updated) {
+        if (uploadedCoverUrl) {
+          await this.storageService.deleteFileByUrl(uploadedCoverUrl);
+        }
         throw new NotFoundException(
           `No se encontró el libro con identificador ${bookId}.`,
         );
@@ -375,6 +394,10 @@ export class BooksService {
 
       return updated;
     } catch (error: unknown) {
+      if (uploadedCoverUrl) {
+        await this.storageService.deleteFileByUrl(uploadedCoverUrl);
+      }
+
       if (
         error instanceof NotFoundException ||
         error instanceof BadRequestException
@@ -416,6 +439,34 @@ export class BooksService {
     }
 
     return outcome.result;
+  }
+
+  private async resolvePortadaForPersistence(
+    rawUrl: string | null | undefined,
+  ): Promise<{ url: string; uploadedUrl: string | null }> {
+    if (!rawUrl || rawUrl.trim().length === 0) {
+      return { url: DEFAULT_BOOK_COVER_PLACEHOLDER, uploadedUrl: null };
+    }
+
+    const trimmed = rawUrl.trim();
+    if (
+      trimmed.startsWith('/uploads/') ||
+      trimmed === DEFAULT_BOOK_COVER_PLACEHOLDER
+    ) {
+      return { url: trimmed, uploadedUrl: null };
+    }
+
+    try {
+      const uploaded = await this.storageService.uploadExternalCover(trimmed);
+      return { url: uploaded.url, uploadedUrl: uploaded.url };
+    } catch (error: unknown) {
+      const detail =
+        error instanceof Error ? error.message : 'Error desconocido';
+      this.logger.warn(
+        `No se pudo descargar y guardar la portada externa "${trimmed}"; se usará el placeholder: ${detail}`,
+      );
+      return { url: DEFAULT_BOOK_COVER_PLACEHOLDER, uploadedUrl: null };
+    }
   }
 
   private normalizeIsbn(rawIsbn: string): string {

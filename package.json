@@ -20,6 +20,7 @@
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "db:seed": "ts-node src/database/seed.ts",
     "mfa:reset": "ts-node src/database/mfa-reset.ts",
+    "portadas:migrar": "ts-node src/database/migrate-external-covers.ts",
     "openapi:generate": "nest build && node dist/generate-openapi.js",
     "prepare": "husky"
   },
