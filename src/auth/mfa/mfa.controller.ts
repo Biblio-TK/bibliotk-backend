@@ -11,8 +11,10 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
   ApiBearerAuth,
   ApiForbiddenResponse,
+  ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -35,6 +37,7 @@ import { MfaActivarResponseDto } from './dto/mfa-activar-response.dto';
 import {
   MfaCodigosRespaldoResponseDto,
   MfaEstadoResponseDto,
+  MfaResetResponseDto,
   MfaSetupResponseDto,
   MfaStepUpResponseDto,
 } from './dto/mfa-responses.dto';
@@ -196,24 +199,40 @@ export class MfaController {
   }
 
   /**
-   * Reinicia el MFA de otro usuario (recuperación). Solo ADMIN y con prueba MFA.
+   * Reinicia el MFA de otro colaborador (recuperación). Solo ADMIN y con prueba MFA.
    */
   @Post('usuarios/:id/reset')
   @UseGuards(JwtAuthGuard, RolesGuard, MfaGuard)
   @Roles('ADMIN')
   @RequireMfa('MFA_RESET_USUARIO')
-  @HttpCode(HttpStatus.NO_CONTENT)
+  @HttpCode(HttpStatus.OK)
   @ApiBearerAuth()
   @ApiOperation({
     operationId: 'mfaResetUsuario',
-    summary: 'Reiniciar MFA de un usuario',
+    summary: 'Reiniciar MFA de un colaborador',
+    description:
+      'Elimina las credenciales TOTP, códigos de respaldo y cualquier bloqueo activo de una cuenta de personal (ADMIN o BIBLIOTECARIO) para permitirle enrolarse nuevamente.',
+  })
+  @ApiOkResponse({
+    description: 'MFA reiniciado y bloqueo limpiado correctamente.',
+    type: MfaResetResponseDto,
+  })
+  @ApiBadRequestResponse({
+    description:
+      'Solo se puede reiniciar el MFA de cuentas de personal (ADMIN o BIBLIOTECARIO).',
+  })
+  @ApiForbiddenResponse({
+    description: 'No puede reiniciar su propio MFA o faltó prueba MFA válida.',
+  })
+  @ApiNotFoundResponse({
+    description: 'Usuario no encontrado o sin MFA configurado.',
   })
   async resetUsuario(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() actor: AuthenticatedUser,
     @Req() req?: Request,
-  ): Promise<void> {
-    await this.mfaService.reiniciarParaUsuario(
+  ): Promise<MfaResetResponseDto> {
+    return this.mfaService.reiniciarParaUsuario(
       id,
       { id: actor.id, rol: actor.rol },
       this.metadata(req),

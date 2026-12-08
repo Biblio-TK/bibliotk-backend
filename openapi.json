@@ -454,6 +454,7 @@
     },
     "/auth/mfa/usuarios/{id}/reset": {
       "post": {
+        "description": "Elimina las credenciales TOTP, códigos de respaldo y cualquier bloqueo activo de una cuenta de personal (ADMIN o BIBLIOTECARIO) para permitirle enrolarse nuevamente.",
         "operationId": "mfaResetUsuario",
         "parameters": [
           {
@@ -475,11 +476,24 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": ""
+          "200": {
+            "description": "MFA reiniciado y bloqueo limpiado correctamente.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MfaResetResponseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Solo se puede reiniciar el MFA de cuentas de personal (ADMIN o BIBLIOTECARIO)."
           },
           "403": {
-            "description": "Sin privilegios, o falta/es inválida la prueba MFA (code MFA_REQUIRED)."
+            "description": "No puede reiniciar su propio MFA o faltó prueba MFA válida.\n\nSin privilegios, o falta/es inválida la prueba MFA (code MFA_REQUIRED)."
+          },
+          "404": {
+            "description": "Usuario no encontrado o sin MFA configurado."
           }
         },
         "security": [
@@ -487,7 +501,7 @@
             "bearer": []
           }
         ],
-        "summary": "Reiniciar MFA de un usuario",
+        "summary": "Reiniciar MFA de un colaborador",
         "tags": ["Auth MFA"]
       }
     },
@@ -4309,6 +4323,22 @@
         },
         "required": ["codigosRespaldo"]
       },
+      "MfaResetResponseDto": {
+        "type": "object",
+        "properties": {
+          "usuarioId": {
+            "type": "string",
+            "description": "Identificador UUID del colaborador cuyo MFA fue reiniciado.",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "reiniciado": {
+            "type": "boolean",
+            "description": "Confirma que las credenciales TOTP, códigos de respaldo y bloqueos asociados fueron eliminados.",
+            "example": true
+          }
+        },
+        "required": ["usuarioId", "reiniciado"]
+      },
       "BookMetadataDto": {
         "type": "object",
         "properties": {
@@ -6973,14 +7003,189 @@
         },
         "required": ["usuario", "credencialQr"]
       },
+      "EstadoMfaPersonalDto": {
+        "type": "object",
+        "properties": {
+          "habilitado": {
+            "type": "boolean",
+            "description": "Indica si el colaborador completó el enrolamiento y tiene MFA activo.",
+            "example": true
+          },
+          "bloqueadoHasta": {
+            "type": "string",
+            "nullable": true,
+            "description": "Marca de tiempo ISO hasta la cual el MFA está bloqueado por intentos fallidos, o `null` si no tiene bloqueo activo."
+          },
+          "fechaActivacion": {
+            "type": "string",
+            "nullable": true,
+            "description": "Marca de tiempo ISO en que activó su MFA por última vez, o `null` si nunca lo ha activado.",
+            "example": "2026-11-15T18:30:00.000Z"
+          }
+        },
+        "required": ["habilitado", "bloqueadoHasta", "fechaActivacion"]
+      },
+      "PersonalConMfaDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Identificador único UUID del usuario.",
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          },
+          "matriculaOIdentificador": {
+            "type": "string",
+            "description": "Matrícula escolar o identificador institucional único.",
+            "example": "202614098"
+          },
+          "nombre": {
+            "type": "string",
+            "description": "Nombre(s) de pila del usuario.",
+            "example": "María Fernanda"
+          },
+          "apellidos": {
+            "type": "string",
+            "description": "Apellidos paterno y materno del usuario.",
+            "example": "González Rojas"
+          },
+          "email": {
+            "type": "string",
+            "description": "Correo electrónico registrado.",
+            "example": "mfernanda.gonzalez@universidad.edu.mx"
+          },
+          "telefono": {
+            "type": "string",
+            "nullable": true,
+            "description": "Teléfono de contacto (null si no fue proporcionado).",
+            "example": "+525512345678"
+          },
+          "fotografiaUrl": {
+            "type": "string",
+            "nullable": true,
+            "description": "URL o ruta de la fotografía de perfil para la credencial digital.",
+            "example": "https://storage.bibliotk.edu.mx/perfiles/202614098.webp"
+          },
+          "carreraOArea": {
+            "type": "string",
+            "nullable": true,
+            "description": "Programa educativo o área de adscripción.",
+            "example": "Ingeniería en Sistemas Computacionales"
+          },
+          "rol": {
+            "description": "Nivel de acceso asignado ('ADMIN', 'BIBLIOTECARIO', 'LECTOR').",
+            "example": "LECTOR",
+            "default": "LECTOR",
+            "enum": ["ADMIN", "BIBLIOTECARIO", "LECTOR"],
+            "type": "string"
+          },
+          "estado": {
+            "description": "Estado actual de la cuenta ('PENDIENTE', 'ACTIVO', 'RECHAZADO', 'SUSPENDIDO', 'INACTIVO').",
+            "example": "ACTIVO",
+            "default": "PENDIENTE",
+            "enum": [
+              "PENDIENTE",
+              "ACTIVO",
+              "RECHAZADO",
+              "SUSPENDIDO",
+              "INACTIVO"
+            ],
+            "type": "string"
+          },
+          "limiteLibros": {
+            "type": "number",
+            "description": "Cantidad máxima de libros permitidos en préstamo simultáneo.",
+            "example": 3
+          },
+          "diasPrestamo": {
+            "type": "number",
+            "description": "Plazo máximo en días autorizado para préstamos de este usuario.",
+            "example": 14
+          },
+          "aprobadoPorId": {
+            "type": "string",
+            "nullable": true,
+            "description": "UUID del administrador o bibliotecario que dictaminó la cuenta.",
+            "example": "770e8400-e29b-41d4-a716-446655440099"
+          },
+          "fechaAprobacion": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Fecha y hora en que fue aprobada la cuenta."
+          },
+          "motivoRechazoOSuspension": {
+            "type": "string",
+            "nullable": true,
+            "description": "Motivo registrado en caso de rechazo o suspensión de la cuenta."
+          },
+          "aceptoTerminos": {
+            "type": "boolean",
+            "description": "Indica si el usuario otorgó su consentimiento legal para protección de datos y uso de fotografía (Sección 16.5).",
+            "example": true
+          },
+          "fechaConsentimientoDatos": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Fecha y hora en que el usuario otorgó su consentimiento legal de protección de datos."
+          },
+          "ultimoAcceso": {
+            "format": "date-time",
+            "type": "string",
+            "nullable": true,
+            "description": "Fecha y hora del último inicio de sesión exitoso."
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Fecha de creación de la solicitud o registro."
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string",
+            "description": "Fecha de última modificación del registro."
+          },
+          "mfa": {
+            "description": "Estado actual del segundo factor de autenticación (MFA) del colaborador.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EstadoMfaPersonalDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "matriculaOIdentificador",
+          "nombre",
+          "apellidos",
+          "email",
+          "telefono",
+          "fotografiaUrl",
+          "carreraOArea",
+          "rol",
+          "estado",
+          "limiteLibros",
+          "diasPrestamo",
+          "aprobadoPorId",
+          "fechaAprobacion",
+          "motivoRechazoOSuspension",
+          "aceptoTerminos",
+          "fechaConsentimientoDatos",
+          "ultimoAcceso",
+          "createdAt",
+          "updatedAt",
+          "mfa"
+        ]
+      },
       "PaginatedPersonalResponseDto": {
         "type": "object",
         "properties": {
           "data": {
-            "description": "Listado de cuentas de personal administrativo y bibliotecario.",
+            "description": "Listado de cuentas de personal administrativo y bibliotecario con su estado MFA.",
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/UsuarioPublicoDto"
+              "$ref": "#/components/schemas/PersonalConMfaDto"
             }
           },
           "meta": {

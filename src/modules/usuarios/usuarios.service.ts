@@ -772,9 +772,22 @@ export class UsuariosService {
       });
 
     const totalPages = totalItems > 0 ? Math.ceil(totalItems / limit) : 0;
+    const now = new Date();
 
     return {
-      data: items.map((usuario) => this.toUsuarioPublico(usuario)),
+      data: items.map((row) => ({
+        ...this.toUsuarioPublico(row.usuario),
+        mfa: {
+          habilitado: row.mfaHabilitado,
+          bloqueadoHasta:
+            row.mfaBloqueadoHasta && row.mfaBloqueadoHasta > now
+              ? row.mfaBloqueadoHasta.toISOString()
+              : null,
+          fechaActivacion: row.mfaFechaActivacion
+            ? row.mfaFechaActivacion.toISOString()
+            : null,
+        },
+      })),
       meta: {
         page,
         limit,

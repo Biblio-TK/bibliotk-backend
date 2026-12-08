@@ -360,11 +360,47 @@ export class ActualizarPersonalDto {
   fotografiaUrl?: string | null;
 }
 
+/**
+ * Estado del segundo factor de autenticación (MFA TOTP) de una cuenta de personal.
+ */
+export class EstadoMfaPersonalDto {
+  /**
+   * Indica si el colaborador completó el enrolamiento y tiene MFA activo.
+   * @example true
+   */
+  habilitado!: boolean;
+
+  /**
+   * Marca de tiempo ISO hasta la cual el MFA está bloqueado por intentos fallidos, o `null` si no tiene bloqueo activo.
+   * @example null
+   */
+  bloqueadoHasta!: string | null;
+
+  /**
+   * Marca de tiempo ISO en que activó su MFA por última vez, o `null` si nunca lo ha activado.
+   * @example "2026-11-15T18:30:00.000Z"
+   */
+  fechaActivacion!: string | null;
+}
+
+/**
+ * Cuenta de personal administrativo o bibliotecario con el estado resumido de su MFA.
+ */
+export class PersonalConMfaDto extends UsuarioPublicoDto {
+  /**
+   * Estado actual del segundo factor de autenticación (MFA) del colaborador.
+   */
+  mfa!: EstadoMfaPersonalDto;
+}
+
+/**
+ * Respuesta paginada del listado de personal administrativo y bibliotecario.
+ */
 export class PaginatedPersonalResponseDto {
   /**
-   * Listado de cuentas de personal administrativo y bibliotecario.
+   * Listado de cuentas de personal administrativo y bibliotecario con su estado MFA.
    */
-  data!: UsuarioPublicoDto[];
+  data!: PersonalConMfaDto[];
 
   /**
    * Metadatos de paginación de la consulta.

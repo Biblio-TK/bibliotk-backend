@@ -24,6 +24,7 @@ import type { RequestMetadata } from '../auth.service';
 import type { JwtPayload } from '../interfaces/jwt-payload.interface';
 import {
   MfaEstadoResponseDto,
+  MfaResetResponseDto,
   MfaSetupResponseDto,
   MfaStepUpResponseDto,
 } from './dto/mfa-responses.dto';
@@ -382,12 +383,12 @@ export class MfaService {
     return codigos;
   }
 
-  /** Elimina el MFA de un usuario (recuperación por un ADMIN). */
+  /** Elimina el MFA de un colaborador (recuperación por un ADMIN). */
   async reiniciarParaUsuario(
     objetivoId: string,
     actor: MfaActor,
     meta: RequestMetadata = {},
-  ): Promise<void> {
+  ): Promise<MfaResetResponseDto> {
     if (objetivoId === actor.id) {
       throw new ForbiddenException(
         'No puede reiniciar su propio MFA; solicite apoyo de otro administrador.',
@@ -396,6 +397,11 @@ export class MfaService {
     const objetivo = await this.usersRepository.findById(objetivoId);
     if (!objetivo) {
       throw new NotFoundException('Usuario no encontrado.');
+    }
+    if (objetivo.rol !== 'ADMIN' && objetivo.rol !== 'BIBLIOTECARIO') {
+      throw new BadRequestException(
+        'Solo es posible reiniciar el MFA de cuentas de personal (ADMIN o BIBLIOTECARIO).',
+      );
     }
     const eliminado = await this.mfaRepository.eliminarMfaDeUsuario(objetivoId);
     if (!eliminado) {
@@ -413,6 +419,10 @@ export class MfaService {
       direccionIp: meta.ip ?? null,
       userAgent: meta.userAgent ?? null,
     });
+    return {
+      usuarioId: objetivoId,
+      reiniciado: true,
+    };
   }
 
   @Cron(CronExpression.EVERY_DAY_AT_3AM)
