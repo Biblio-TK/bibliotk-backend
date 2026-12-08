@@ -1,41 +1,30 @@
-import { ValidationPipe } from '@nestjs/common';
+import { ConsoleLogger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
-import { apiReference } from '@scalar/nestjs-api-reference';
-import * as fs from 'node:fs';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from './app.module';
+import type { Env } from './config/env.validation';
+import {
+  configureApiDocs,
+  configureHttpSecurity,
+} from './config/http-security.config';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: true,
+  });
+  const configService = app.get(ConfigService<Env, true>);
 
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-    }),
-  );
+  const logFormat =
+    configService.get('LOG_FORMAT', { infer: true }) ??
+    (configService.get('NODE_ENV', { infer: true }) === 'production'
+      ? 'json'
+      : 'pretty');
+  app.useLogger(new ConsoleLogger({ json: logFormat === 'json' }));
 
-  const config = new DocumentBuilder()
-    .setTitle('BiblioTK API')
-    .setDescription('Documentación de la API de BiblioTK')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
+  configureHttpSecurity(app, configService);
+  configureApiDocs(app, configService);
 
-  const document = SwaggerModule.createDocument(app, config);
-
-  if (process.env.NODE_ENV !== 'production') {
-    fs.writeFileSync('./openapi.json', JSON.stringify(document, null, 2));
-  }
-
-  app.use(
-    '/docs',
-    apiReference({
-      content: document,
-    }),
-  );
-
-  await app.listen(process.env.PORT ?? 3000);
+  await app.listen(configService.get('PORT', { infer: true }));
 }
 void bootstrap();
