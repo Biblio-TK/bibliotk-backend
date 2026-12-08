@@ -18,3 +18,4 @@ export * from './schema/multas-auditoria.schema';
 export * from './schema/mfa.schema';
 export * from './schema/autoprestamo.schema';
 export * from './schema/sesiones.schema';
+export * from './schema/preguntas-seguridad.schema';

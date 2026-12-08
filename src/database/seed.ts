@@ -22,6 +22,7 @@ import {
   configuracionSistema,
   type TipoDatoConfiguracion,
 } from './schema/multas-auditoria.schema';
+import { preguntasSeguridadUsuario } from './schema/preguntas-seguridad.schema';
 import {
   credencialesQr,
   usuarios,
@@ -475,6 +476,23 @@ async function runDatabaseSeeder(): Promise<void> {
 
       logger.log(
         `Usuario [${u.rol}] listo -> matricula: ${u.matriculaOIdentificador} | email: ${u.email} | password: ${u.plainPassword} | QR: ${u.qrTokenHash} | UUID: ${userId}`,
+      );
+    }
+
+    const lectorConPreguntaId = userMap.get('LECTOR');
+    if (lectorConPreguntaId) {
+      // Igual que R__seed_dev_data.sql de bibliotk-infra: permite probar la
+      // recuperación por pregunta secreta (respuesta: «firulais»).
+      await db
+        .insert(preguntasSeguridadUsuario)
+        .values({
+          usuarioId: lectorConPreguntaId,
+          pregunta: '¿Cómo se llamaba tu primera mascota?',
+          respuestaHash: await bcrypt.hash('firulais', 10),
+        })
+        .onConflictDoNothing({ target: preguntasSeguridadUsuario.usuarioId });
+      logger.log(
+        'Pregunta de seguridad del LECTOR lista -> ¿Cómo se llamaba tu primera mascota? | respuesta: firulais',
       );
     }
 

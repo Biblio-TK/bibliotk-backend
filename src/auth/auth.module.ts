@@ -15,6 +15,8 @@ import { MfaController } from './mfa/mfa.controller';
 import { MfaRepository } from './mfa/mfa.repository';
 import { MfaService } from './mfa/mfa.service';
 import { PasswordResetRepository } from './password-reset.repository';
+import { PreguntaSeguridadRepository } from './pregunta-seguridad.repository';
+import { PreguntaSeguridadService } from './pregunta-seguridad.service';
 import { SesionesRepository } from './sesiones.repository';
 import { SesionesService } from './sesiones.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
@@ -44,6 +46,8 @@ import { JwtStrategy } from './strategies/jwt.strategy';
   providers: [
     AuthService,
     PasswordResetRepository,
+    PreguntaSeguridadRepository,
+    PreguntaSeguridadService,
     SesionesRepository,
     SesionesService,
     JwtStrategy,

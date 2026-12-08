@@ -18,6 +18,7 @@ import {
 } from '../src/database/database.provider';
 import { mfaCredenciales } from '../src/database/schema/mfa.schema';
 import { logsSistema } from '../src/database/schema/multas-auditoria.schema';
+import { preguntasSeguridadUsuario } from '../src/database/schema/preguntas-seguridad.schema';
 import {
   tokensRecuperacionPassword,
   usuarios,
@@ -438,5 +439,297 @@ describe('Recuperación de contraseña (e2e)', () => {
       .set('X-Forwarded-For', dedicatedIp)
       .send({ email: `ratelimit.${suffix}@bibliotk.test` })
       .expect(429);
+  });
+
+  describe('recuperación por pregunta secreta', () => {
+    const PREGUNTA = '¿Cómo se llamaba tu primera mascota?';
+    const RESPUESTA = 'Firulais';
+    let lectorPregunta: E2eUserFixture;
+    let lectorSinPregunta: E2eUserFixture;
+    let staffPregunta: E2eUserFixture;
+
+    const loginToken = async (user: E2eUserFixture): Promise<string> => {
+      const res = await request(server())
+        .post('/auth/login')
+        .set('X-Forwarded-For', nextIp())
+        .send({ identifier: user.email, password: user.password })
+        .expect(200);
+      return (res.body as LoginResponseDto).accessToken as string;
+    };
+
+    const configurar = (
+      token: string,
+      body: Record<string, string>,
+      mfaProof?: string,
+    ) => {
+      const req = request(server())
+        .put('/auth/pregunta-seguridad')
+        .set('Authorization', `Bearer ${token}`)
+        .set('X-Forwarded-For', nextIp());
+      if (mfaProof) {
+        req.set('X-MFA-Proof', mfaProof);
+      }
+      return req.send(body);
+    };
+
+    const verificar = (body: Record<string, string>) =>
+      request(server())
+        .post('/auth/password/pregunta/verificar')
+        .set('X-Forwarded-For', nextIp())
+        .send(body);
+
+    beforeAll(async () => {
+      lectorPregunta = await createE2eUser(db, {
+        rol: 'LECTOR',
+        suffix: `${suffix}pq`,
+      });
+      lectorSinPregunta = await createE2eUser(db, {
+        rol: 'LECTOR',
+        suffix: `${suffix}sp`,
+      });
+      staffPregunta = await createE2eUser(db, {
+        rol: 'BIBLIOTECARIO',
+        suffix: `${suffix}pqm`,
+      });
+      targets.userIds.push(
+        lectorPregunta.id,
+        lectorSinPregunta.id,
+        staffPregunta.id,
+      );
+    });
+
+    it('configura la pregunta con la contraseña actual y guarda solo el hash', async () => {
+      const token = await loginToken(lectorPregunta);
+
+      const inicial = await request(server())
+        .get('/auth/pregunta-seguridad')
+        .set('Authorization', `Bearer ${token}`)
+        .expect(200);
+      expect(inicial.body).toEqual(
+        expect.objectContaining({ configurada: false, pregunta: null }),
+      );
+      expect((inicial.body as { catalogo: string[] }).catalogo).toContain(
+        PREGUNTA,
+      );
+
+      await configurar(token, {
+        pregunta: PREGUNTA,
+        respuesta: RESPUESTA,
+        passwordActual: 'NoEsMiClave#2026',
+      }).expect(400);
+
+      await configurar(token, {
+        pregunta: '¿Cuánto es 1+1?',
+        respuesta: RESPUESTA,
+        passwordActual: lectorPregunta.password,
+      }).expect(400);
+
+      const ok = await configurar(token, {
+        pregunta: PREGUNTA,
+        respuesta: RESPUESTA,
+        passwordActual: lectorPregunta.password,
+      }).expect(200);
+      expect(ok.body).toEqual(
+        expect.objectContaining({ configurada: true, pregunta: PREGUNTA }),
+      );
+      expect(JSON.stringify(ok.body)).not.toMatch(/firulais/i);
+
+      const [row] = await db
+        .select()
+        .from(preguntasSeguridadUsuario)
+        .where(eq(preguntasSeguridadUsuario.usuarioId, lectorPregunta.id));
+      expect(row.respuestaHash).toMatch(/^\$2[aby]\$\d{2}\$/);
+      expect(row.respuestaHash).not.toMatch(/firulais/i);
+      await expect(bcrypt.compare('firulais', row.respuestaHash)).resolves.toBe(
+        true,
+      );
+    });
+
+    it('permite a un lector restablecer su contraseña sin acceso al correo', async () => {
+      sentMails.length = 0;
+
+      const preguntaRes = await request(server())
+        .post('/auth/password/pregunta')
+        .set('X-Forwarded-For', nextIp())
+        .send({ identifier: lectorPregunta.matriculaOIdentificador })
+        .expect(200);
+      expect(preguntaRes.body).toEqual({ pregunta: PREGUNTA });
+
+      const verificado = await verificar({
+        identifier: lectorPregunta.email.toUpperCase(),
+        respuesta: '  FIRULÁIS ',
+      }).expect(200);
+      const { token, expiresIn } = verificado.body as {
+        token: string;
+        expiresIn: number;
+      };
+      expect(token).toMatch(/^[a-f0-9]{64}$/);
+      expect(expiresIn).toBe(600);
+
+      const nuevaPassword = 'PreguntaNueva#2026';
+      await request(server())
+        .post('/auth/password/restablecer')
+        .set('X-Forwarded-For', nextIp())
+        .send({ token, nuevaPassword })
+        .expect(200);
+
+      await request(server())
+        .post('/auth/password/restablecer')
+        .set('X-Forwarded-For', nextIp())
+        .send({ token, nuevaPassword: 'OtraNueva#2026' })
+        .expect(400);
+
+      lectorPregunta = { ...lectorPregunta, password: nuevaPassword };
+      await loginToken(lectorPregunta);
+      expect(sentMails).toHaveLength(0);
+
+      const logs = await db
+        .select()
+        .from(logsSistema)
+        .where(eq(logsSistema.usuarioId, lectorPregunta.id));
+      const acciones = logs.map((l) => l.accion);
+      expect(acciones).toEqual(
+        expect.arrayContaining([
+          'PREGUNTA_SEGURIDAD_CONFIGURADA',
+          'PREGUNTA_SEGURIDAD_VERIFICADA',
+          'PASSWORD_RESET_COMPLETADO',
+        ]),
+      );
+      expect(JSON.stringify(logs)).not.toMatch(/firul/i);
+    });
+
+    it('no distingue un identificador inexistente de uno real', async () => {
+      const inexistente = `nadie.${suffix}@bibliotk.test`;
+      const consultar = (identifier: string) =>
+        request(server())
+          .post('/auth/password/pregunta')
+          .set('X-Forwarded-For', nextIp())
+          .send({ identifier })
+          .expect(200);
+
+      const a = await consultar(inexistente);
+      const b = await consultar(inexistente.toUpperCase());
+      const sinPregunta = await consultar(lectorSinPregunta.email);
+
+      expect(Object.keys(a.body as object)).toEqual(['pregunta']);
+      expect(Object.keys(sinPregunta.body as object)).toEqual(['pregunta']);
+      expect(b.body).toEqual(a.body);
+
+      const fallaInexistente = await verificar({
+        identifier: inexistente,
+        respuesta: RESPUESTA,
+      }).expect(400);
+      const fallaIncorrecta = await verificar({
+        identifier: lectorPregunta.email,
+        respuesta: 'otra respuesta',
+      }).expect(400);
+      expect(fallaInexistente.body).toEqual(fallaIncorrecta.body);
+    });
+
+    it('bloquea el método 30 minutos tras 5 respuestas incorrectas y lo audita', async () => {
+      const identifier = lectorPregunta.matriculaOIdentificador;
+      const antes = Date.now();
+
+      for (let i = 0; i < 5; i += 1) {
+        await verificar({ identifier, respuesta: `incorrecta ${i}` }).expect(
+          400,
+        );
+      }
+
+      const [row] = await db
+        .select()
+        .from(preguntasSeguridadUsuario)
+        .where(eq(preguntasSeguridadUsuario.usuarioId, lectorPregunta.id));
+      expect(row.bloqueadaHasta).not.toBeNull();
+      const bloqueoMs = (row.bloqueadaHasta as Date).getTime() - antes;
+      expect(bloqueoMs).toBeGreaterThan(29 * 60_000);
+      expect(bloqueoMs).toBeLessThanOrEqual(31 * 60_000);
+
+      await verificar({ identifier, respuesta: RESPUESTA }).expect(400);
+
+      const [bloqueo] = await db
+        .select()
+        .from(logsSistema)
+        .where(
+          and(
+            eq(logsSistema.usuarioId, lectorPregunta.id),
+            eq(logsSistema.accion, 'PREGUNTA_SEGURIDAD_BLOQUEO'),
+          ),
+        );
+      expect(bloqueo).toBeDefined();
+    });
+
+    it('exige MFA al personal para configurar y para recuperar con la pregunta', async () => {
+      const loginSetup = await request(server())
+        .post('/auth/login')
+        .set('X-Forwarded-For', nextIp())
+        .send({
+          identifier: staffPregunta.email,
+          password: staffPregunta.password,
+        })
+        .expect(200);
+      const { mfaToken } = loginSetup.body as LoginResponseDto;
+      const setupRes = await request(server())
+        .post('/auth/mfa/setup')
+        .set('Authorization', `Bearer ${mfaToken}`)
+        .expect(200);
+      const activado = await request(server())
+        .post('/auth/mfa/activate')
+        .set('Authorization', `Bearer ${mfaToken}`)
+        .send({
+          codigo: authenticator.generate(
+            (setupRes.body as MfaSetupResponseDto).secretoBase32,
+          ),
+        })
+        .expect(200);
+      const { accessToken, codigosRespaldo } =
+        activado.body as MfaActivarResponseDto;
+
+      const body = {
+        pregunta: PREGUNTA,
+        respuesta: RESPUESTA,
+        passwordActual: staffPregunta.password,
+      };
+      const sinProof = await configurar(accessToken as string, body).expect(
+        403,
+      );
+      expect((sinProof.body as { code: string }).code).toBe('MFA_REQUIRED');
+
+      const stepUp = await request(server())
+        .post('/auth/mfa/step-up')
+        .set('Authorization', `Bearer ${accessToken}`)
+        .set('X-Forwarded-For', nextIp())
+        .send({
+          accion: 'PREGUNTA_SEGURIDAD_CONFIGURAR',
+          codigoRespaldo: codigosRespaldo[0],
+        })
+        .expect(200);
+      await configurar(
+        accessToken as string,
+        body,
+        (stepUp.body as { mfaProof: string }).mfaProof,
+      ).expect(200);
+
+      const sinCodigo = await verificar({
+        identifier: staffPregunta.email,
+        respuesta: RESPUESTA,
+      }).expect(403);
+      expect((sinCodigo.body as { code: string }).code).toBe('MFA_REQUIRED');
+
+      await verificar({
+        identifier: staffPregunta.email,
+        respuesta: RESPUESTA,
+        codigoRespaldo: 'ZZZZZ-ZZZZZ',
+      }).expect(401);
+
+      const conCodigo = await verificar({
+        identifier: staffPregunta.email,
+        respuesta: RESPUESTA,
+        codigoRespaldo: codigosRespaldo[1],
+      }).expect(200);
+      expect((conCodigo.body as { token: string }).token).toMatch(
+        /^[a-f0-9]{64}$/,
+      );
+    });
   });
 });

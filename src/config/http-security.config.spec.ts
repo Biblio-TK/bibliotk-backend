@@ -13,6 +13,7 @@ import { AuthController } from '../auth/auth.controller';
 import { AuthService } from '../auth/auth.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
+import { PreguntaSeguridadService } from '../auth/pregunta-seguridad.service';
 import { SesionesService } from '../auth/sesiones.service';
 import { UsuariosController } from '../modules/usuarios/usuarios.controller';
 import { UsuariosService } from '../modules/usuarios/usuarios.service';
@@ -218,6 +219,7 @@ describe('HTTP Security & Rate Limiting', () => {
       providers: [
         { provide: AuthService, useValue: authServiceMock },
         { provide: SesionesService, useValue: {} },
+        { provide: PreguntaSeguridadService, useValue: {} },
         { provide: UsuariosService, useValue: usuariosServiceMock },
         { provide: APP_GUARD, useClass: ThrottlerGuard },
       ],

@@ -6,6 +6,7 @@ import type { LoginResponseDto } from './dto/login-response.dto';
 import type { UserProfileDto } from './dto/user-profile.dto';
 import type { AuthenticatedUser } from './interfaces/jwt-payload.interface';
 import { MfaGuard } from './mfa/guards/mfa.guard';
+import { PreguntaSeguridadService } from './pregunta-seguridad.service';
 import { SesionesService } from './sesiones.service';
 
 describe('AuthController', () => {
@@ -21,6 +22,15 @@ describe('AuthController', () => {
   >;
   let sesionesService: jest.Mocked<
     Pick<SesionesService, 'listar' | 'cerrar' | 'cerrarOtras' | 'logout'>
+  >;
+  let preguntaSeguridadService: jest.Mocked<
+    Pick<
+      PreguntaSeguridadService,
+      | 'obtenerEstado'
+      | 'configurar'
+      | 'obtenerPreguntaRecuperacion'
+      | 'verificarRespuesta'
+    >
   >;
 
   const actor: AuthenticatedUser = {
@@ -66,11 +76,22 @@ describe('AuthController', () => {
       logout: jest.fn().mockResolvedValue(undefined),
     };
 
+    preguntaSeguridadService = {
+      obtenerEstado: jest.fn(),
+      configurar: jest.fn(),
+      obtenerPreguntaRecuperacion: jest.fn(),
+      verificarRespuesta: jest.fn(),
+    };
+
     const module: TestingModule = await Test.createTestingModule({
       controllers: [AuthController],
       providers: [
         { provide: AuthService, useValue: authService },
         { provide: SesionesService, useValue: sesionesService },
+        {
+          provide: PreguntaSeguridadService,
+          useValue: preguntaSeguridadService,
+        },
       ],
     })
       .overrideGuard(MfaGuard)
@@ -186,6 +207,64 @@ describe('AuthController', () => {
     await expect(
       controller.cerrarOtrasSesiones(actor, reqSesiones),
     ).resolves.toEqual({ revocadas: 3 });
+  });
+
+  describe('pregunta de seguridad', () => {
+    const pregunta = '¿Cómo se llamaba tu primera mascota?';
+
+    it('delega la consulta de la pregunta propia', async () => {
+      const estado = { configurada: true, pregunta, catalogo: [pregunta] };
+      preguntaSeguridadService.obtenerEstado.mockResolvedValue(estado);
+
+      await expect(controller.obtenerPreguntaSeguridad(actor)).resolves.toBe(
+        estado,
+      );
+      expect(preguntaSeguridadService.obtenerEstado).toHaveBeenCalledWith(
+        actor,
+      );
+    });
+
+    it('delega configurar la pregunta con metadatos HTTP', async () => {
+      const dto = {
+        pregunta,
+        respuesta: 'Firulais',
+        passwordActual: 'AdminBiblio2026!',
+      };
+
+      await controller.configurarPreguntaSeguridad(dto, actor, reqSesiones);
+
+      expect(preguntaSeguridadService.configurar).toHaveBeenCalledWith(
+        actor,
+        dto,
+        { ip: '198.51.100.20', userAgent: 'TestAgent' },
+      );
+    });
+
+    it('delega obtener la pregunta de recuperación', async () => {
+      preguntaSeguridadService.obtenerPreguntaRecuperacion.mockResolvedValue({
+        pregunta,
+      });
+
+      await expect(
+        controller.obtenerPreguntaRecuperacion({ identifier: '20260001' }),
+      ).resolves.toEqual({ pregunta });
+    });
+
+    it('delega verificar la respuesta y devuelve el token', async () => {
+      const dto = { identifier: '20260001', respuesta: 'firulais' };
+      preguntaSeguridadService.verificarRespuesta.mockResolvedValue({
+        token: 'abc',
+        expiresIn: 600,
+      });
+
+      await expect(
+        controller.verificarPreguntaRecuperacion(dto, reqSesiones),
+      ).resolves.toEqual({ token: 'abc', expiresIn: 600 });
+      expect(preguntaSeguridadService.verificarRespuesta).toHaveBeenCalledWith(
+        dto,
+        { ip: '198.51.100.20', userAgent: 'TestAgent' },
+      );
+    });
   });
 
   it('delega logout en la sesión actual', async () => {
